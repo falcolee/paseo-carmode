@@ -13,11 +13,11 @@ paseo plugin install "$PWD"
 ```
 
 - **Paseo 0.22.1** 支持从会话进入车载模式。插件会将语音消息标记为需要确认。
-- **Paseo 0.23 及以上** 可在 **Settings → paseo-carmode** 设置语音授权和[外部应用连接](docs/external-apps.md)。
+- **Paseo 0.23 及以上** 的 **Settings → paseo-carmode** 可切换车载界面语言，并调整语音识别与朗读的网络超时（默认 110 秒和 45 秒，5 到 300 秒，下次进入车载模式时生效）。
 
 ## iPhone、iPad 和 Android App
 
-车载界面默认使用英文。在 **Settings → paseo-carmode → Car mode language** 选择 **中文**，Paseo 会在本设备保存选择。语音识别语言和朗读音色由 Paseo 的语音服务设置决定。
+车载界面默认使用英文。在 **Settings → paseo-carmode → Car mode language** 选择 **中文**。语音识别语言和朗读音色由 Paseo 的语音服务设置决定。
 
 1. 打开当前会话的 **Car mode / 车载模式**，点 **Tap to speak / 点击说话**。
 2. 说完点红色方块 **Tap to send / 结束并发送**，或停顿约 0.8 秒。每次录音限 20 秒，超时或点退出会丢弃当前录音。
@@ -55,7 +55,7 @@ paseo plugin install "$PWD"
 
 使用独立的 fish-shim 时，在 Paseo 的识别和合成设置中填写同一个兼容服务地址，例如 `http://127.0.0.1:8900/v1`（与 Paseo 同机）。由 shim 选择豆包识别及 Fish Audio 或 Edge TTS 合成。远程服务请使用 HTTPS。
 
-App 会自动发送本次录音的转写结果，附近的人声也可能被识别。Web 使用服务端识别时，先转写，再检查唤醒词。回复内容会发给合成服务。语音授权开启后，语音指令可与键入的指令具有相同权限。
+App 会自动发送本次录音的转写结果，附近的人声也可能被识别。Web 使用服务端识别时，先转写，再检查唤醒词。回复内容会发给合成服务。此前已开启语音确认的用户，语音指令仍可与键入的指令具有相同权限。
 
 ## 开发
 

@@ -3,19 +3,13 @@ import { useEffect, useRef, useState } from "react";
 import { AppState, Modal, SafeAreaView, useWindowDimensions, Platform, Pressable, Text, View } from "react-native";
 import { useAgent, useRpc, type PluginComposerPillItemProps, type PluginComposerPillPopoverProps } from "@getpaseo/plugin/client";
 import { ComposerPill, Icon } from "@getpaseo/plugin/client/ui";
-import { carRpc, type View as Settings } from "../shared/contract.ts";
-import { Card, Group, useKit, type Kit } from "./parts";
+import { carRpc } from "../shared/contract.ts";
+import { useKit, type Kit } from "./parts";
 import { isLight, withAlpha } from "./theme";
 import { statusLabel, useDisplay } from "./language";
-import { drive, supported } from "./drive";
+import { drive } from "./drive";
 
 const native = Platform.OS === "ios" || Platform.OS === "android";
-export function carTip(zh: boolean) {
-  if (native) return zh ? "在会话中打开车载模式，点麦克风说话。再点一次或停顿后自动发送并朗读回复。"
-    : "Open Car mode in a chat and tap the mic. Tap again or pause to send and hear the reply.";
-  return zh ? "点击会话输入框上方的车载模式。" : "Open a chat and tap Car mode above the message box.";
-}
-
 export function CarPill(props: PluginComposerPillItemProps) {
   const [active, setActive] = useState(false);
   const { zh } = useDisplay();
@@ -24,7 +18,7 @@ export function CarPill(props: PluginComposerPillItemProps) {
 }
 
 function Dashboard({ agentId, close, theme }: PluginComposerPillItemProps & { close: () => void }) {
-  const { zh } = useDisplay();
+  const { settings, zh } = useDisplay();
   const palette = theme.colors;
   const colors = isLight(palette) ? {
     ...palette, surface0: palette.foreground, foreground: palette.surface0,
@@ -55,6 +49,7 @@ function Dashboard({ agentId, close, theme }: PluginComposerPillItemProps & { cl
   const caption = idle ? (zh ? "准备就绪" : "Ready") : status;
   const preview = state.text.length > 100 ? state.text.slice(0, 100).replace(/[\uD800-\uDBFF]$/, "").trimEnd() + "…" : state.text;
   useEffect(() => {
+    if (settings.status === "loading") return;
     type KeepAwake = { activate(tag: string): Promise<boolean>; deactivate(tag: string): Promise<boolean> };
     const awake = (globalThis as { expo?: { modules?: { ExpoKeepAwake?: KeepAwake } } }).expo?.modules?.ExpoKeepAwake;
     const tag = "paseo-carmode";
@@ -63,7 +58,7 @@ function Dashboard({ agentId, close, theme }: PluginComposerPillItemProps & { cl
       update({ status, replay, text, ready, retry });
     }, error => {
       if (error) update({ status: error, replay: false, text: "", ready: false, retry: false });
-    }, undefined, { level: setLevel, playAudio: (source, signal) => playNative(source.base64, signal) });
+    }, undefined, { level: setLevel, playAudio: (source, signal) => playNative(source.base64, signal) }, settings.status === "ready" ? settings.values.timeouts : undefined);
     current.current = session;
     const subscription = AppState.addEventListener("change", state => {
       if (state === "background") {
@@ -76,7 +71,7 @@ function Dashboard({ agentId, close, theme }: PluginComposerPillItemProps & { cl
       session.stop();
       void awake?.deactivate(tag).catch(() => {});
     };
-  }, [agentId]);
+  }, [agentId, settings.status]);
 
   const exit = () => { current.current?.stop(); close(); };
   return <Modal visible presentationStyle="fullScreen" onRequestClose={exit} supportedOrientations={["portrait", "landscape"]}>
@@ -141,31 +136,32 @@ function instructions(zh: boolean, language?: string) {
     : "Say “Hey assistant” followed by your question, “Repeat reply” or “Stop car mode”.";
 }
 
-function Controls({ kit, agentId, title, stt, close }: {
-  kit: Kit; agentId: string; title: string; stt?: boolean; close: () => void;
+function Controls({ kit, agentId, title, close }: {
+  kit: Kit; agentId: string; title: string; close: () => void;
 }) {
-  const { zh } = useDisplay();
+  const { settings, zh } = useDisplay();
   const colors = kit.theme.colors;
   const [language, setLanguage] = useState<string>();
   const [canRepeat, setRepeat] = useState(false);
   const [status, show] = useState("Starting"), [error, report] = useState("");
   const rpc = useRpc(carRpc), current = useRef<ReturnType<typeof drive> | null>(null);
   useEffect(() => {
+    if (settings.status === "loading") return;
     let mounted = true;
     current.current = drive(async input => {
       const reply = await rpc(input);
       if (mounted && input.action === "start") setLanguage(reply.language);
       return reply;
-    }, agentId, stt, (text, replay = false) => {
+    }, agentId, undefined, (text, replay = false) => {
       show(text);
       setRepeat(replay);
     }, message => {
       if (!mounted) return;
       if (message) report(message);
       else close();
-    });
+    }, undefined, undefined, settings.status === "ready" ? settings.values.timeouts : undefined);
     return () => { mounted = false; current.current?.stop(); };
-  }, [agentId, stt]);
+  }, [agentId, settings.status]);
   if (error) return <>
     <Text accessibilityRole="alert" style={{ color: colors.statusDanger }}>{statusLabel(error, zh)}</Text>
     <CarButton kit={kit} label={zh ? "关闭" : "Close"} icon="X" press={close} />
@@ -195,24 +191,4 @@ function CarButton({ kit, label, icon, press, secondary }: {
     <Icon name={icon} size={28} color={color} />
     <Text style={{ color, fontSize: 22, fontWeight: "700", flexShrink: 1 }}>{label}</Text>
   </Pressable>;
-}
-
-export function CarMode({ kit, settings, active, setActive }: {
-  kit: Kit; settings: Settings; active: string | null; setActive: (id: string | null) => void;
-}) {
-  const { zh } = useDisplay();
-  const { chat } = settings, stt = !!settings.speech?.stt;
-  useEffect(() => setActive(null), [chat?.id, chat?.there, stt]);
-  return <Group kit={kit} title={zh ? "车载模式" : "Car mode"}><Card kit={kit} testID="voice-car">
-    {chat?.there && active === chat.id ? <Controls kit={kit} agentId={chat.id} title={chat.title} stt={stt} close={() => setActive(null)} />
-      : native ? <Text style={kit.t.meta}>{carTip(zh)}</Text>
-      : !supported(stt) ? <Text style={kit.t.meta}>{zh ? "请使用支持语音识别和朗读的浏览器。" : "Open Paseo in a browser with speech recognition and spoken replies to use car mode."}</Text>
-      : !chat?.there ? <Text style={kit.t.meta}>{zh ? "请先在 Who answers 中选择会话。" : "Choose a chat under Who answers first."}</Text>
-      : <>
-        <Text style={kit.t.meta}>{zh ? "请停车后设置，保持页面在前台。附近的人也可以发出指令。" : "Set up while parked. Keep this page visible. Anyone nearby can speak."} {instructions(zh, settings.speech?.language)}</Text>
-        {settings.counts && <Text style={kit.t.meta}>{zh ? "语音消息与手动输入具有相同权限，包括批准操作。" : "Spoken messages count like typed messages, including approvals."}</Text>}
-        <Text style={kit.t.meta}>{zh ? (stt ? "检测到的人声会先发给转写服务，再检查唤醒词。" : "浏览器可能在线处理语音。") : stt ? "Paseo sends detected speech to its transcription service, including nearby voices before the wake phrase is checked." : "Your browser may process speech online."} {zh ? (settings.speech?.tts ? "回复会发送到语音合成服务。" : "由浏览器朗读回复。") : settings.speech?.tts ? "Paseo sends replies to its speech service." : "Your browser reads replies aloud."}</Text>
-        <CarButton kit={kit} label={zh ? "启动模式" : "Start car mode"} icon="Mic" press={() => setActive(chat.id)} />
-      </>}
-  </Card></Group>;
 }

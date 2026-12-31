@@ -1,6 +1,6 @@
 import { recordOnce } from "./native-microphone.ts";
 import { canRecord, microphone } from "./microphone.ts";
-import type { AudioIssue, Drive } from "../shared/contract.ts";
+import type { AudioIssue, Drive, SpeechTimeouts } from "../shared/contract.ts";
 
 type Recognition = {
   lang: string;
@@ -20,7 +20,7 @@ type Browser = {
   navigator?: { wakeLock?: { request(type: "screen"): Promise<{ release(): Promise<void> }> } };
   document?: { hidden: boolean; addEventListener(name: string, fn: () => void): void; removeEventListener(name: string, fn: () => void): void };
 };
-type Reply = { issue?: AudioIssue; call?: number; parts?: number; session: string; stt?: boolean; language?: string; selected?: string; speech: string; audio?: string; waiting: boolean; accepted?: boolean };
+type Reply = { ticket?: string; issue?: AudioIssue; call?: number; parts?: number; session: string; stt?: boolean; language?: string; selected?: string; speech: string; audio?: string; waiting: boolean; accepted?: boolean };
 const issueText: Record<AudioIssue, string> = {
   auth: "语音服务认证失败，请检查密钥",
   busy: "语音服务限流，请稍后重试",
@@ -36,10 +36,7 @@ type Native = {
   playAudio(source: { base64: string; mimeType: string }, signal: AbortSignal): Promise<void>;
 };
 export const browser = globalThis as Browser;
-export const supported = (stt: boolean) => !!((stt ? canRecord : browser.SpeechRecognition || browser.webkitSpeechRecognition)
-  && browser.speechSynthesis && browser.SpeechSynthesisUtterance);
-
-export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show: (status: string, canRepeat?: boolean, text?: string, ready?: boolean, retry?: boolean) => void, exit: (error?: string) => void, host = browser, native?: Native) {
+export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show: (status: string, canRepeat?: boolean, text?: string, ready?: boolean, retry?: boolean) => void, exit: (error?: string) => void, host = browser, native?: Native, timeouts?: SpeechTimeouts) {
   let capture: ReturnType<typeof recordOnce> | undefined;
   let language = "en-US";
   let recorder: Awaited<ReturnType<typeof microphone>> | undefined;
@@ -54,6 +51,14 @@ export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show
   let clips: string[] = [];
   let retryPart: number | undefined;
   const awake = host.navigator?.wakeLock?.request("screen").catch(() => undefined);
+
+  async function speechRequest(input: Extract<Drive, { action: "audio" | "recognize" }>, signal?: AbortSignal) {
+    let reply = await rpc(input);
+    while (reply.ticket && !ended && !signal?.aborted) {
+      reply = await rpc({ action: "poll", session, ticket: reply.ticket });
+    }
+    return reply;
+  }
 
   function quiet() {
     generation++;
@@ -99,8 +104,9 @@ export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show
       recorder.listen(async audio => {
         recorder?.pause();
         try {
-          const reply = await rpc({ action: "recognize", session, audio });
+          const reply = await speechRequest({ action: "recognize", session, audio });
           if (id !== generation || ended) return;
+          if (reply.issue === "timeout") return stop("语音识别超时，请重试");
           command(reply.speech);
           if (id === generation && !ended) listen();
         } catch { if (id === generation) stop("Paseo couldn’t transcribe the audio. Check speech settings."); }
@@ -169,7 +175,7 @@ export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show
         }
         if (signal.aborted) return;
         try {
-          const chunk = await rpc({ action: "audio", session, call: reply.call, part });
+          const chunk = await speechRequest({ action: "audio", session, call: reply.call, part }, signal);
           if (chunk.audio) {
             cache[part] = chunk.audio;
             return;
@@ -242,7 +248,7 @@ export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show
 
   host.document?.addEventListener("visibilitychange", hidden);
   async function start() {
-    const reply = await rpc(stt === undefined ? { action: "start", agentId: selected } : { action: "start" });
+    const reply = await rpc({ action: "start", ...(stt === undefined && { agentId: selected }), ...(timeouts && { timeouts }) });
     language = reply.language ?? "en-US";
     session = reply.session;
     if (ended) return void rpc({ action: "stop", session }).catch(() => {});
@@ -281,8 +287,9 @@ export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show
       if (!audio) return ready(error);
       show("正在识别");
       try {
-        const result = await rpc({ action: "recognize", session, audio });
+        const result = await speechRequest({ action: "recognize", session, audio });
         if (ended) return;
+        if (result.issue === "timeout") return ready("语音识别超时，请重试");
         const words = result.speech.trim();
         if (!words) return ready("没听清，请再说一次");
         if (words.length > 2000) return ready("内容太长，请分段说");

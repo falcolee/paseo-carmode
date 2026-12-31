@@ -1,3 +1,5 @@
+> The Settings page shows only the display language and speech timeouts. The switches and choices described below still hold on the server for setups that already made them.
+
 # Car mode
 
 The composer pill passes the open chat ID to `voice.car` at startup. The server validates the chat and returns a session ID. Later requests use that session. Starting another session invalidates the previous one. The chat chosen in Settings belongs to the external apps.

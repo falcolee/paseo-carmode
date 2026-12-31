@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Drive } from "../shared/contract.ts";
+import { speechTimeouts, type Drive, type AudioIssue, type SpeechTimeouts } from "../shared/contract.ts";
 import { Talk, type TalkOptions } from "./talk.ts";
 import { synthesize, transcribe, type Speech } from "./speech.ts";
 
@@ -21,6 +21,8 @@ function speechParts(text: string) {
   return parts;
 }
 
+type SpeechResult = { speech?: string; audio?: string; issue?: AudioIssue };
+
 export class Car {
   readonly selected: string;
   readonly session = randomUUID();
@@ -33,37 +35,85 @@ export class Car {
   private readonly speech?: Speech;
   private readonly requests = new Set<AbortController>();
   private recognizing = false;
+  private readonly timeouts: SpeechTimeouts;
+  private readonly pending = new Map<string, { work: Promise<SpeechResult>; expires?: ReturnType<typeof setTimeout> }>();
 
-  constructor(selected: string, options: Omit<TalkOptions, "chosen">, speech?: Speech) {
+  constructor(selected: string, options: Omit<TalkOptions, "chosen">, speech?: Speech, timeouts?: SpeechTimeouts) {
     this.selected = selected;
     this.speech = speech;
+    this.timeouts = timeouts ?? speechTimeouts.parse({});
     this.talk = new Talk({ ...options, chosen: () => this.stopped ? null : this.selected });
   }
 
   async stop() {
     this.stopped = true;
+    for (const entry of this.pending.values()) clearTimeout(entry.expires);
+    this.pending.clear();
     for (const request of this.requests) request.abort();
     await this.talk.drop(null);
     await this.talk.stop();
   }
 
-  private async request<T>(run: (signal: AbortSignal) => Promise<T>, timeoutMs = 15000) {
+  private async request<T>(run: (signal: AbortSignal) => Promise<T>, seconds: number) {
     const controller = new AbortController();
     this.requests.add(controller);
-    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    const timeout = setTimeout(() => controller.abort(), seconds * 1000);
     try { return await run(controller.signal); }
     finally { clearTimeout(timeout); this.requests.delete(controller); }
   }
 
-  async recognize(audio: string) {
+  // The host expires an RPC after 60 seconds. Keep the provider request alive across short polls.
+  async speechResult(input: Extract<Drive, { action: "audio" | "recognize" | "poll" }>) {
+    let ticket: string;
+    if (input.action === "poll") ticket = input.ticket;
+    else {
+      if (this.pending.size >= 4) throw new Error("Too many speech requests.");
+      ticket = randomUUID();
+      const work = input.action === "audio" ? this.audio(input.call, input.part) : this.recognize(input.audio);
+      const entry: { work: Promise<SpeechResult>; expires?: ReturnType<typeof setTimeout> } = { work };
+      this.pending.set(ticket, entry);
+      // A finished result is kept one minute for a poll that was already on its way.
+      const done = () => {
+        if (this.pending.get(ticket) !== entry) return;
+        entry.expires = setTimeout(() => this.pending.delete(ticket), 60000);
+        entry.expires.unref();
+      };
+      void work.then(done, done);
+    }
+    const entry = this.pending.get(ticket);
+    if (!entry) throw new Error("Speech request expired.");
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const result = await Promise.race([entry.work, new Promise<null>(resolve => {
+        timer = setTimeout(() => resolve(null), 20000);
+      })]);
+      if (this.stopped) throw new Error("Car mode ended.");
+      if (!result) return { ticket };
+      this.retire(ticket, entry);
+      return result;
+    } catch (error) {
+      this.retire(ticket, entry);
+      throw error;
+    } finally { clearTimeout(timer); }
+  }
+
+  private retire(ticket: string, entry: { expires?: ReturnType<typeof setTimeout> }) {
+    clearTimeout(entry.expires);
+    this.pending.delete(ticket);
+  }
+
+  async recognize(audio: string): Promise<SpeechResult> {
     const site = this.speech?.stt;
     if (!site || this.recognizing || this.stopped) throw new Error("Recognition unavailable.");
     this.recognizing = true;
     try {
-      const text = await this.request(signal => transcribe(site, audio, signal), 110000);
+      const text = await this.request(signal => transcribe(site, audio, signal), this.timeouts.recognition);
       if (this.stopped) throw new Error("Car mode ended.");
-      return text;
-    } catch { throw new Error("Speech recognition failed."); }
+      return { speech: text };
+    } catch (error) {
+      if (!this.stopped && error instanceof Error && error.name === "AbortError") return { issue: "timeout" };
+      throw new Error("Speech recognition failed.");
+    }
     finally { this.recognizing = false; }
   }
 
@@ -71,7 +121,7 @@ export class Car {
     const site = this.speech?.tts;
     const text = this.parts[part];
     if (!site || !text || call !== this.call || this.stopped) throw new Error("Audio unavailable.");
-    const audio = await this.request(signal => synthesize(site, text, signal), 45000);
+    const audio = await this.request(signal => synthesize(site, text, signal), this.timeouts.synthesis);
     if (this.stopped || call !== this.call) throw new Error("Reply changed.");
     return audio;
   }
@@ -135,7 +185,7 @@ export class CarSessions {
       const car = this.current = new Car(selected, {
         file: null, chats: options.chats, holdMs: options.holdMs ?? 4000,
         counts: options.counts, onCounts: options.onCounts,
-      }, voice);
+      }, voice, input.timeouts);
       await previous?.stop();
       return { ...idle, session: car.session, selected, stt: !!voice?.stt, language: voice?.language };
     }
@@ -144,8 +194,7 @@ export class CarSessions {
       return idle;
     }
     if (this.current?.session !== input.session) throw new Error("Car mode ended.");
-    if (input.action === "audio") return { ...idle, session: input.session, ...await this.current.audio(input.call, input.part) };
-    if (input.action === "recognize") return { ...idle, session: input.session, speech: await this.current.recognize(input.audio) };
-    return this.current.answer(input);
+    if (input.action === "say" || input.action === "hear") return this.current.answer(input);
+    return { ...idle, session: input.session, ...await this.current.speechResult(input) };
   }
 }

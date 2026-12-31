@@ -18,8 +18,12 @@ export const view = z.object({
 });
 export type View = z.infer<typeof view>;
 export const viewRpc = defineRpc({ name: "voice.view", input: z.object({}), output: view.or(z.object({ carOnly: z.literal(true) })) });
+const seconds = z.number().int().min(5).max(300);
+export const speechTimeouts = z.object({ recognition: seconds.default(110), synthesis: seconds.default(45) });
+export type SpeechTimeouts = z.infer<typeof speechTimeouts>;
 const drive = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("start"), agentId: z.string().min(1).max(200).optional() }),
+  z.object({ action: z.literal("start"), timeouts: speechTimeouts.optional(), agentId: z.string().min(1).max(200).optional() }),
+  z.object({ action: z.literal("poll"), session: z.uuid(), ticket: z.uuid() }),
   z.object({ action: z.literal("recognize"), session: z.uuid(), audio: z.string().min(60).max(900000).base64() }),
   z.object({ action: z.literal("say"), deferAudio: z.boolean().optional(), session: z.uuid(), words: z.string().min(1).max(2000) }),
   z.object({ action: z.literal("hear"), deferAudio: z.boolean().optional(), session: z.uuid() }),
@@ -30,7 +34,7 @@ export type Drive = z.infer<typeof drive>;
 const audioIssue = z.enum(["auth", "busy", "service", "timeout", "invalid", "network", "request"]);
 export type AudioIssue = z.infer<typeof audioIssue>;
 export const carRpc = defineRpc({ name: "voice.car", input: drive, output: z.object({
-  issue: audioIssue.optional(), call: z.number().optional(), parts: z.number().optional(),
+  ticket: z.uuid().optional(), issue: audioIssue.optional(), call: z.number().optional(), parts: z.number().optional(),
   session: z.string(), stt: z.boolean().optional(), language: z.string().optional(), selected: z.string().optional(), speech: z.string(), audio: z.string().optional(), waiting: z.boolean(), accepted: z.boolean().optional(),
 }) });
 export const chatsRpc = defineRpc({ name: "voice.chats", input: z.object({}), output: z.object({ chats: z.array(z.object({ id: z.string(), title: z.string(), project: z.string().nullable() })) }) });

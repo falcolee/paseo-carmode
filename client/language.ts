@@ -1,10 +1,11 @@
 import { defineSettings } from "@getpaseo/plugin";
 import { useSettings } from "@getpaseo/plugin/client";
+import { speechTimeouts } from "../shared/contract.ts";
 import { z } from "zod";
 
 const display = defineSettings({
   id: "display", scope: "device", version: 1,
-  schema: z.object({ language: z.enum(["en", "zh"]).default("en") }),
+  schema: z.object({ timeouts: speechTimeouts.optional(), language: z.enum(["en", "zh"]).default("en") }),
 });
 
 export function useDisplay() {
@@ -18,6 +19,7 @@ const english: Record<string, string> = {
   "点击说话": "Tap to speak",
   "准备录音": "Starting microphone…",
   "正在听": "Listening",
+  "语音识别超时，请重试": "Transcription timed out. Try again.",
   "正在识别": "Transcribing…",
   "正在思考": "Thinking…",
   "正在朗读": "Reading aloud",

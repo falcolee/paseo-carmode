@@ -8,6 +8,9 @@ import { drive } from "../client/drive.ts";
 import { speechSettings } from "../server/speech.ts";
 import { segment } from "../client/microphone.ts";
 import { Service } from "../server/service.ts";
+import { CarSessions } from "../server/car.ts";
+import { speechTimeouts } from "../shared/contract.ts";
+import { randomUUID } from "node:crypto";
 import { fakeChats } from "./support/chat.ts";
 import { fakeFacts } from "./support/facts.ts";
 
@@ -352,4 +355,46 @@ test("car mode uses Chinese Paseo recognition, pauses for playback and releases 
   assert.deepEqual(calls.map(c => c.action), ["start", "recognize", "recognize", "say", "recognize", "stop"]);
   assert.equal(calls[3].words, "查询进度");
   assert.equal(stopped, true);
+});
+
+test("a slow speech request is picked up in short polls, and the set timeout ends it", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  assert.deepEqual(speechTimeouts.parse({}), { recognition: 110, synthesis: 45 });
+  const { chats } = fakeChats(["assistant"]);
+  const cars = new CarSessions();
+  const site = { provider: "openai", baseUrl: "https://speech.example/v1", apiKey: "k" };
+  const speech = async () => ({ stt: site, tts: undefined, language: "en-US" });
+  t.after(() => cars.stop());
+  const start = (recognition: number) => cars.drive({ action: "start", agentId: "assistant", timeouts: { recognition, synthesis: 45 } }, { chats, speech });
+  const audio = Buffer.alloc(120, 1).toString("base64");
+  const { session } = await start(60);
+  let calls = 0, answer;
+  t.mock.method(globalThis, "fetch", (_url, options) => {
+    calls++;
+    return new Promise((resolve, reject) => {
+      answer = () => resolve(Response.json({ text: "hello" }));
+      options.signal.addEventListener("abort", () => reject(options.signal.reason));
+    });
+  });
+  const pending = cars.drive({ action: "recognize", session, audio });
+  t.mock.timers.tick(20000);
+  const first = await pending;
+  assert.equal(typeof first.ticket, "string");
+  assert.equal(calls, 1);
+  answer();
+  for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve));
+  const result = await cars.drive({ action: "poll", session, ticket: first.ticket });
+  assert.equal(result.speech, "hello");
+  assert.equal(calls, 1);
+  await assert.rejects(cars.drive({ action: "poll", session, ticket: randomUUID() }));
+
+  let aborted = false;
+  t.mock.method(globalThis, "fetch", (_url, options) => new Promise((_, reject) => {
+    options.signal.addEventListener("abort", () => { aborted = true; reject(options.signal.reason); });
+  }));
+  const second = await start(5);
+  const late = cars.drive({ action: "recognize", session: second.session, audio });
+  t.mock.timers.tick(5000);
+  assert.equal((await late).issue, "timeout");
+  assert.equal(aborted, true);
 });

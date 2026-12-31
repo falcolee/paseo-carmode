@@ -23,8 +23,7 @@ Car mode uses Paseo 0.22.1 or newer. External apps require 0.23.0 or newer. Chat
 - A change in `relay/` or `shared/wire.ts`: run `node scripts/relay-modules.mjs`, which writes `server/relay/code.ts` anew.
 - UI text: plain words, no names of our own for things. Colours from the theme only. Phone and desktop.
 
-`npm run verify` checks types and runs all tests. `scripts/shots.mjs` runs everything in a real Paseo of its own and takes a picture
-of every state of the page.
+`npm run verify` checks types and runs all tests.
 
 ## No real identifiers
 

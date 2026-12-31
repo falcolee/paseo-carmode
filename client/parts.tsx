@@ -1,62 +1,17 @@
-import { createElement, useState, type ReactNode } from "react";
-import { Pressable, Text, View, type TextStyle } from "react-native";
-import { openExternalUrl } from "@getpaseo/plugin/client";
-import { copyText, Icon, SettingsCard, useToast } from "@getpaseo/plugin/client/ui";
-import { Button, errorText, text, type Theme } from "./kit";
-import { Spinner } from "./motion";
-import { settingsGroup } from "./settings-group/index.ts";
-import { mono } from "./theme";
+import type { ReactNode } from "react";
+import { View } from "react-native";
+import { SettingsCard } from "@getpaseo/plugin/client/ui";
+import { text, type Theme } from "./kit";
 
 /** What every part of the page is drawn with. */
-export type Kit = { theme: Theme; compact: boolean; t: ReturnType<typeof text>; copy: (value: string) => void };
+export type Kit = { theme: Theme; compact: boolean; t: ReturnType<typeof text> };
 export function useKit(theme: Theme, compact: boolean): Kit {
-  const toast = useToast();
-  return { theme, compact, t: text(theme.colors), copy: value => void copyText(value).then(() => toast.show("Copied"), error => toast.error(`Couldn't copy: ${errorText(error)}`)) };
+  return { theme, compact, t: text(theme.colors) };
 }
-export const open = (url: string) => void openExternalUrl(url).catch(() => undefined);
-
-/**
- * One box of the page. The frame is Paseo's: with a second host Paseo draws the page inside that host's card, takes the frames in it
- * away and pulls them 16 px outward. A plugin can't ask whether that is so, but 16 px inside Paseo's own card are right in both cases.
- */
+/** One box of the page. The frame is Paseo's: with a second host Paseo draws the page inside that host's card, takes the frames in it
+ * away and pulls them 16 px outward. A plugin can't ask whether that is so, but 16 px inside Paseo's own card are right in both cases. */
 export function Card({ children, testID }: { kit: Kit; children: ReactNode; testID?: string }) {
   return <SettingsCard testID={testID}><View style={{ paddingHorizontal: 16, paddingVertical: 14, gap: 12 }}>{children}</View></SettingsCard>;
 }
-/** A group's name over its box. The page parts its groups. */
-const SettingsGroup = settingsGroup({ createElement, useState, View, Text, Pressable, Icon });
-export const Group = ({ kit: { theme, compact }, title, children }: { kit: Kit; title: string; children: ReactNode }) => <SettingsGroup title={title} theme={theme} compact={compact}>{children}</SettingsGroup>;
-/** A number that stands both beside a line and at its place in a drawing. */
-export function Dot({ kit: { theme: { colors: c } }, n }: { kit: Kit; n: number }) {
-  return <View style={{ width: 16, height: 16, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: c.foreground }}><Text style={{ color: c.surface0, fontSize: 10, lineHeight: 14, fontWeight: "700" }}>{n}</Text></View>;
-}
-/** What to do, a line at a time. */
-export function Lines({ kit, lines }: { kit: Kit; lines: readonly string[] }) {
-  return <View style={{ gap: 7 }}>{lines.map((line, n) => <View key={line} style={{ flexDirection: "row", gap: 8 }}><View style={{ paddingTop: 1 }}><Dot kit={kit} n={n + 1} /></View><Text style={[kit.t.body, { flex: 1, minWidth: 0, lineHeight: 18 }]}>{line}</Text></View>)}</View>;
-}
-/** One setup step: its number (a tick once done) and title, and only while it is `now` what to do. `past`: behind the person, though nothing proves it yet. */
-export function Step({ kit: { theme, t, compact }, n, title, hint, state, first = false, right, children, testID }: { kit: Kit; n: number; title: string; hint?: string; state: "done" | "past" | "now" | "later"; first?: boolean; right?: ReactNode; children?: ReactNode; testID?: string }) {
-  const c = theme.colors;
-  return <View testID={testID} style={{ flexDirection: "row", gap: 12, paddingTop: first ? 0 : 14, borderTopWidth: first ? 0 : 1, borderTopColor: c.border, opacity: state === "later" ? 0.6 : 1 }}>
-    <View style={{ width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: c.surface2 }}>
-      {state === "done" ? <Icon name="Check" size={13} color={c.statusSuccess} /> : <Text style={[t.meta, { color: c.foreground, fontWeight: "600" }]}>{n}</Text>}
-    </View>
-    <View style={{ flex: 1, minWidth: 0, gap: 10 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><View style={{ flex: 1, minWidth: 0, gap: 2, minHeight: 22, justifyContent: "center" }}><Text style={t.label}>{title}</Text>{hint ? <Text style={t.meta}>{hint}</Text> : null}</View>{right ? <View style={{ marginVertical: compact ? -11 : -3 }}>{right}</View> : null}</View>
-      {children}
-    </View>
-  </View>;
-}
-/** A real link: the page's name, opened in the browser. */
-export function Link({ kit: { theme, t }, title, url, testID }: { kit: Kit; title: string; url: string; testID?: string }) {
-  return <Text accessibilityRole="link" testID={testID} onPress={() => open(url)} style={[t.meta, { color: theme.colors.foreground, fontWeight: "600", textDecorationLine: "underline" }]}>{title}</Text>;
-}
-export function Busy({ kit: { theme, t }, words, style }: { kit: Kit; words: string; style?: TextStyle }) {
-  return <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><Spinner color={theme.colors.foregroundMuted} size={12} label={words} /><Text style={[t.meta, { flexShrink: 1 }, style]}>{words}</Text></View>;
-}
-export function Warning({ kit: { theme, t }, words, tone = "warning", testID }: { kit: Kit; words: string; tone?: "warning" | "danger"; testID?: string }) {
-  const c = theme.colors, color = tone === "danger" ? c.statusDanger : c.statusWarning;
-  return <View accessibilityRole="alert" testID={testID} style={{ flexDirection: "row", gap: 8 }}><View style={{ paddingTop: 2 }}><Icon name="TriangleAlert" size={13} color={color} /></View><Text style={[t.meta, { flex: 1, minWidth: 0, color: c.foreground }]}>{words}</Text></View>;
-}
-export const codeText = (kit: Kit) => ({ ...mono, fontSize: 12, lineHeight: 17, color: kit.theme.colors.foreground }) as const;
-export const fieldStyle = ({ theme: { colors: c }, compact }: Kit) => ({ flex: 1, minWidth: 0, minHeight: compact ? 44 : 32, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: c.border, color: c.foreground, fontSize: compact ? 15 : 13, backgroundColor: c.surface0 }) as const;
+export const fieldStyle = ({ theme: { colors: c }, compact }: Kit) => ({ minWidth: 0, minHeight: compact ? 44 : 32, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: c.border, color: c.foreground, fontSize: compact ? 15 : 13, backgroundColor: c.surface0 }) as const;
 export const row = { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 } as const;
