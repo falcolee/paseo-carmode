@@ -5,6 +5,7 @@ import { copyText, Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { actRpc, linkRpc, viewRpc, type Act, type View as Voice } from "../shared/contract.ts";
 import { CarMode, carTip } from "./car";
+import { useDisplay } from "./language";
 import { Chats } from "./chats";
 import { Button, errorText } from "./kit";
 import { AddWindow } from "./add-window";
@@ -30,6 +31,25 @@ function useLeft(until: number | null): string | null {
   const m = Math.ceil((until - now) / 60_000); return m <= 1 ? "Less than a minute left" : `${m} minutes left`;
 }
 
+function DisplayLanguage({ kit }: { kit: Kit }) {
+  const { settings, zh } = useDisplay();
+  const failed = settings.status === "error" || settings.status === "invalid";
+  return <Card kit={kit} testID="car-language">
+    <Text style={kit.t.label}>{zh ? "车载界面语言" : "Car mode language"}</Text>
+    <View style={row}>
+      {(["en", "zh"] as const).map(code => {
+        const selected = zh === (code === "zh");
+        return <Button key={code} theme={kit.theme} compact={kit.compact} kind={selected ? "primary" : "secondary"}
+          icon={selected ? "Check" : undefined} title={code === "zh" ? "中文" : "English"}
+          disabled={selected || settings.saving || settings.status !== "ready"}
+          onPress={() => { if (settings.status === "ready") void settings.save({ language: code }, settings.revision); }} />;
+      })}
+    </View>
+    {(failed || settings.saveError) && <Button theme={kit.theme} compact={kit.compact} title={zh ? "重新加载语言设置" : "Reload language settings"}
+      onPress={() => void (settings.status === "invalid" ? settings.reset() : settings.reload())} />}
+  </Card>;
+}
+
 export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
   const [driving, setDriving] = useState<string | null>(null);
   const kit = useKit(theme, layout.compact), toast = useToast(), cache = useQueryClient(), read = useRpc(viewRpc), act = useRpc(actRpc), link = useRpc(linkRpc), [copied, setCopied] = useState<string | null>(null);
@@ -41,11 +61,16 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
     const { url } = await link({ to: x.to! }); if (!url) throw new Error("That link isn't there any more."); open(url); return read({});
   }, onSuccess: v => cache.setQueryData(KEY, v), onError: error => { toast.error(errorText(error)); void page.refetch(); } });
   const v = page.data;
-  if (v && "carOnly" in v) return <Card kit={kit}><Text style={kit.t.meta}>{carTip} Voice settings come from Paseo. Connecting other apps requires Paseo 0.23 or later.</Text></Card>;
+  const { zh } = useDisplay();
+  if (v && "carOnly" in v) return <View style={{ gap: SETTINGS_GROUP_GAP }}>
+    <DisplayLanguage kit={kit} />
+    <Card kit={kit}><Text style={kit.t.meta}>{carTip(zh)} {zh ? "语音配置来自 Paseo。连接外部应用需要 Paseo 0.23 或更高版本。" : "Voice settings come from Paseo. Connecting other apps requires Paseo 0.23 or later."}</Text></Card>
+  </View>;
   if (!v) return page.error ? <Card kit={kit}><Warning kit={kit} words={`Couldn't read these settings: ${errorText(page.error)}`} /><Button theme={theme} compact={kit.compact} title="Try again" loading={page.isFetching} onPress={() => void page.refetch()} /></Card> : <Busy kit={kit} words="Loading" />;
   const p: Page = { kit, v, doing: change.isPending ? change.variables.id : null, act: (a, id = a.do) => change.mutate({ act: a, id }), go: (to, id = to) => change.mutate({ to, id }), copied,
     copy: (text, say = "Copied") => void copyText(text).then(() => { setCopied(text); toast.show(say); }, error => { setCopied(null); toast.error(`Couldn't copy: ${errorText(error)}`); }) };
   return <View testID="voice-settings" style={{ gap: SETTINGS_GROUP_GAP, paddingBottom: SETTINGS_GROUP_GAP }}>
+    {!driving && <DisplayLanguage kit={kit} />}
     <CarMode kit={kit} settings={v} active={driving} setActive={setDriving} />
     {!driving && <>
     <Group kit={kit} title="Who answers"><Who {...p} /></Group>

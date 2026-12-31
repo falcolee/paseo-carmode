@@ -3,7 +3,7 @@ export { plain, prompt, type Way } from "../shared/spoken.ts";
 
 /** What is said becomes what the agent reads, and what it answers becomes something to hear (docs/design.md). */
 export const MAX_WORDS = 2_000, MAX_HEARD = 700;
-/** More of an answer isn't looked at. An agent can quote anything, and no text may hold the plugin up. */
+/** Limit external app excerpts. An agent can quote anything, and no text may hold the plugin up. */
 const MAX_READ = 20_000;
 
 /** To find the same words again. */
@@ -14,10 +14,10 @@ const INVISIBLE = /(?![\u00ad\u200c-\u200f])[\p{Cf}\p{Co}\p{Cn}\p{Cs}]/u;
 /** A link's address has a number that its words don't have, or a title: whoever reads the chat may go by that, and the person never heard it. */
 const saysMore = (words: string, to: string): boolean => { const said = new Set(words.match(/\d+/g)); return /\s/.test(to.trim()) || (to.match(/\d+/g) ?? []).some(n => !said.has(n)); };
 /** Without what nobody can listen to. `more`: something was left out. `lost`: something was that nobody is told of. */
-function clean(answer: string): { text: string; more: boolean; lost: boolean } {
-  let more = answer.length > MAX_READ, lost = INVISIBLE.test(answer);
+function clean(answer: string, limit = MAX_READ): { text: string; more: boolean; lost: boolean } {
+  let more = answer.length > limit, lost = INVISIBLE.test(answer);
   const left = (s: string) => { more = true; return s; };
-  let t = answer.slice(0, MAX_READ).replace(/```[\s\S]*?(?:```|$)/g, () => left(" ")).replace(/^[ \t]*\|.*$/gm, () => left(" ")).replace(/^[ \t]*(?:[-*_] ?){3,}$/gm, " ");
+  let t = answer.slice(0, limit).replace(/```[\s\S]*?(?:```|$)/g, () => left(" ")).replace(/^[ \t]*\|.*$/gm, () => left(" ")).replace(/^[ \t]*(?:[-*_] ?){3,}$/gm, " ");
   t = t.replace(/!\[[^[\]]*\]\((?:[^()\n]|\([^()\n]*\))*\)/g, () => left(" ")).replace(/\[([^[\]]+)\]\(((?:[^()\n]|\([^()\n]*\))*)\)/g, (_, words: string, to: string) => { if (saysMore(words, to)) lost = true; return words; }).replace(/<?\bhttps?:\/\/[^\s>)]+>?/gi, () => left("a link")).replace(/<\/?[a-z][^<>]*>/gi, () => { lost = true; return " "; });
   t = t.replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, () => left("")).replace(/\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,64}\b/gi, () => left(""));
   // A heading or a list entry is a sentence of its own.
@@ -26,14 +26,16 @@ function clean(answer: string): { text: string; more: boolean; lost: boolean } {
   return { text: t, more, lost };
 }
 /** What is read out: it ends at a whole sentence. `cut`: something was left out, and that is how it goes on, not only links, code or a table. `whole`: nothing was left out. Of a link only its words are there, which is whole unless the address has a number of its own. */
-export function heard(answer: string, max = MAX_HEARD): { text: string; more: boolean; cut: boolean; whole: boolean } {
-  let { text: t, more, lost } = clean(answer), cut = answer.length > MAX_READ;
-  if (t.length > max) {
+export function heard(answer: string, car = false): { text: string; more: boolean; cut: boolean; whole: boolean } {
+  let { text: t, more, lost } = clean(answer, car ? answer.length : MAX_READ);
+  if (car) return { text: t.replace(/([。！？])\./g, "$1"), more, cut: false, whole: !more && !lost };
+  let cut = answer.length > MAX_READ;
+  if (t.length > MAX_HEARD) {
     more = cut = true;
-    const start = t.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
-    const stops = max === MAX_HEARD ? [". ", "! ", "? "] : [". ", "! ", "? ", "。", "！", "？"];
+    const start = t.slice(0, MAX_HEARD).replace(/[\uD800-\uDBFF]$/, "");
+    const stops = [". ", "! ", "? "];
     const end = Math.max(...stops.map(e => start.lastIndexOf(e)));
-    t = end > (max === MAX_HEARD ? max / 3 : -1) ? start.slice(0, end + 1) : `${start.slice(0, start.lastIndexOf(" ") > 0 ? start.lastIndexOf(" ") : start.length)}…`;
+    t = end > MAX_HEARD / 3 ? start.slice(0, end + 1) : `${start.slice(0, start.lastIndexOf(" ") > 0 ? start.lastIndexOf(" ") : start.length)}…`;
   }
   return { text: t, more, cut, whole: !more && !lost };
 }

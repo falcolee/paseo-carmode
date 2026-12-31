@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { URL } from "node:url";
 import { z } from "zod";
+import type { AudioIssue } from "../shared/contract.ts";
 import { readJson } from "./files-atomic.ts";
 
 const endpoint = z.object({
@@ -35,6 +36,14 @@ export async function speechSettings(home = process.env.PASEO_HOME ?? join(homed
 
 export type Speech = Awaited<ReturnType<typeof speechSettings>>;
 
+class SpeechFailure extends Error {
+  readonly issue: AudioIssue;
+  constructor(issue: AudioIssue) {
+    super("Speech service unavailable.");
+    this.issue = issue;
+  }
+}
+
 async function post(site: Endpoint, path: string, body: string | FormData, signal: AbortSignal) {
   const headers: Record<string, string> = {};
   if (site.apiKey) headers.Authorization = "Bearer " + site.apiKey;
@@ -44,7 +53,10 @@ async function post(site: Endpoint, path: string, body: string | FormData, signa
   });
   if (!response.ok) {
     await response.body?.cancel();
-    throw new Error("Speech service unavailable.");
+    if (response.status === 401 || response.status === 403) throw new SpeechFailure("auth");
+    if (response.status === 429) throw new SpeechFailure("busy");
+    if (response.status === 408 || response.status === 504) throw new SpeechFailure("timeout");
+    throw new SpeechFailure(response.status >= 500 ? "service" : "request");
   }
   return response;
 }
@@ -62,7 +74,17 @@ export async function transcribe(site: Endpoint, audio: string, signal: AbortSig
   return result.text.trim();
 }
 
-export async function synthesize(site: Endpoint, input: string, signal: AbortSignal) {
+export async function synthesize(site: Endpoint, input: string, signal: AbortSignal): Promise<{ audio?: string; issue?: AudioIssue }> {
+  try {
+    const audio = await mp3(site, input, signal);
+    return audio ? { audio } : { issue: "invalid" };
+  } catch (error) {
+    if (signal.aborted) return { issue: "timeout" };
+    return { issue: error instanceof SpeechFailure ? error.issue : "network" };
+  }
+}
+
+async function mp3(site: Endpoint, input: string, signal: AbortSignal) {
   const body = JSON.stringify({ input, model: site.model || "tts-1", voice: site.voice || "alloy", response_format: "mp3" });
   const response = await post(site, "speech", body, signal);
   if (!response.body || !/^(audio\/|application\/octet-stream)/i.test(response.headers.get("content-type") ?? "")) return;

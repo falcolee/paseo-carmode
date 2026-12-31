@@ -271,9 +271,9 @@ export class Talk {
     const mixed = !t.prompts.every(p => p !== null && this.said.some(x => x.id === p && x.connection === s.connection));
     if (mixed && !this.o.quick?.()) return { text: ENDS.mixed };
     const car = s.app === "car mode";
-    const h = heard(t.answer ?? "", car ? 100 : undefined);
+    const h = heard(t.answer ?? "", car);
     if (!h.text) return { text: ENDS.silent };
-    if (car) return { whole: h.whole, text: h.text.replace(/([。！？])\./g, "$1") + (h.cut && !h.text.endsWith("…") ? "…" : "") };
+    if (car) return { whole: h.whole, text: h.text };
     return { whole: h.whole, text: `${quote(h.text)}${mixed ? SAYS.mixed : ""}${h.cut ? " This is only the beginning of the answer. Say at the end that it goes on in Paseo." : h.more ? " Links, code or a table were left out. Only if the person asks for them, tell them that Paseo shows them." : ""}` };
   }
 

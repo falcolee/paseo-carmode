@@ -3,11 +3,30 @@ import type { Drive } from "../shared/contract.ts";
 import { Talk, type TalkOptions } from "./talk.ts";
 import { synthesize, transcribe, type Speech } from "./speech.ts";
 
+// Keep each MP3 under the response budget. Prefer a sentence boundary, then a word.
+function speechParts(text: string) {
+  const parts: string[] = [];
+  for (let offset = 0; offset < text.length;) {
+    const window = text.slice(offset, offset + 220).replace(/[\uD800-\uDBFF]$/, "");
+    let length = window.length || 1;
+    if (offset + length < text.length) {
+      const end = Math.max(...["。", "！", "？", ". ", "! ", "? "].map(mark => window.lastIndexOf(mark)));
+      const space = window.lastIndexOf(" ");
+      if (end > 0) length = end + 1;
+      else if (space > 0) length = space + 1;
+    }
+    parts.push(text.slice(offset, offset + length));
+    offset += length;
+  }
+  return parts;
+}
+
 export class Car {
   readonly selected: string;
   readonly session = randomUUID();
   readonly talk: Talk;
   private call = 0;
+  private parts: string[] = [];
   private busy = false;
   private waiting = false;
   private stopped = false;
@@ -48,12 +67,22 @@ export class Car {
     finally { this.recognizing = false; }
   }
 
+  async audio(call: number, part: number) {
+    const site = this.speech?.tts;
+    const text = this.parts[part];
+    if (!site || !text || call !== this.call || this.stopped) throw new Error("Audio unavailable.");
+    const audio = await this.request(signal => synthesize(site, text, signal), 45000);
+    if (this.stopped || call !== this.call) throw new Error("Reply changed.");
+    return audio;
+  }
+
   async answer(input: Extract<Drive, { action: "say" | "hear" }>) {
     if (this.busy || this.waiting !== (input.action === "hear")) throw new Error("Car mode is out of sync.");
     this.busy = true;
     try {
       // The next request confirms the client received the previous reply.
       if (this.call) this.talk.sent(this.call, true);
+      this.parts = [];
       const call = ++this.call;
       const reply = input.action === "say"
         ? await this.talk.tell(this.session, "car mode", input.words, call)
@@ -62,10 +91,10 @@ export class Car {
       this.waiting = reply.status === "waiting";
       const speech = this.waiting ? "" : reply.status === "permission" ? "Paseo needs a decision. Review it in Paseo when parked."
         : reply.error ? reply.text.split(" Tell the person")[0] : reply.text;
-      const site = this.speech?.tts;
-      const audio = site && speech ? await this.request(signal => synthesize(site, speech, signal)).catch(() => undefined) : undefined;
+      if (this.speech?.tts && speech) this.parts = speechParts(speech);
+      const sound = this.parts.length && !input.deferAudio ? await this.audio(call, 0) : {};
       if (this.stopped) throw new Error("Car mode ended.");
-      return { session: this.session, speech, audio, waiting: this.waiting, accepted: input.action === "say" && !reply.error };
+      return { session: this.session, speech, ...sound, call, parts: this.parts.length, waiting: this.waiting, accepted: input.action === "say" && !reply.error };
     } finally {
       this.busy = false;
     }
@@ -115,6 +144,7 @@ export class CarSessions {
       return idle;
     }
     if (this.current?.session !== input.session) throw new Error("Car mode ended.");
+    if (input.action === "audio") return { ...idle, session: input.session, ...await this.current.audio(input.call, input.part) };
     if (input.action === "recognize") return { ...idle, session: input.session, speech: await this.current.recognize(input.audio) };
     return this.current.answer(input);
   }

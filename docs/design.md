@@ -2,7 +2,9 @@
 
 The composer pill passes the open chat ID to `voice.car` at startup. The server validates the chat and returns a session ID. Later requests use that session. Starting another session invalidates the previous one. The chat chosen in Settings belongs to the external apps.
 
-The mobile dashboard opens a full-screen modal. The microphone button starts one capture through Paseo's ExpoTwoWayAudio module. Tapping the stop button or pausing ends recording before transcription. Leaving the dashboard during capture discards the recording. The transcript goes to the open chat automatically. The dashboard displays the same short text sent to synthesis and plays the returned audio through Paseo. Replay uses the last clip. Backgrounding or leaving closes the microphone and ends the session.
+The mobile dashboard opens a full-screen modal. The microphone button starts one capture through Paseo's ExpoTwoWayAudio module. Tapping the stop button or pausing ends recording before transcription. Leaving the dashboard during capture discards the recording. The transcript goes to the open chat automatically. The dashboard previews up to four lines. The daemon keeps the full spoken text for the current reply in memory and synthesizes it in parts. Audio requests reference the session, reply and part index. The client preloads one part and caches played clips for replay. It retries transient synthesis failures once. Manual retry resumes at the failed part.
+
+The client owns an ExpoAudio player so it can stop a clip immediately. Like Paseo, it uses a temporary MP3 in the device cache and deletes it when the player closes. Display language is a device setting and defaults to English. Backgrounding or leaving closes the microphone and ends the session.
 
 The browser segments microphone input into mono WAV clips. The daemon reads Paseo's speech configuration and sends each clip for transcription. The browser checks the wake phrase, sends the addressed request and pauses listening during playback. It can replay the last reply locally.
 

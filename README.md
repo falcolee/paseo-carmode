@@ -17,16 +17,20 @@ paseo plugin install "$PWD"
 
 ## iPhone、iPad 和 Android App
 
-1. 在当前会话点击 **Car mode** 进入深色全屏。点大麦克风，看到 **正在听** 后说一句话。
-2. 说完点红色方块 **结束并发送**，或停顿约 0.8 秒等待自动结束。插件关闭麦克风后转写并发送到当前会话。点 **退出** 可取消正在进行的录音。每次录音限 20 秒，超时丢弃本次录音。
-3. 回复以大字显示并自动朗读。长回复只取开头约 100 字，尽量在句末停止，全文保留在会话里。
-4. 点 **重播** 再听一次，点麦克风开始下一轮。点 **退出** 或切到后台结束车载会话。已开始的朗读可能继续播完。
+车载界面默认使用英文。在 **Settings → paseo-carmode → Car mode language** 选择 **中文**，Paseo 会在本设备保存选择。语音识别语言和朗读音色由 Paseo 的语音服务设置决定。
 
-全屏界面参考 [car-assistant](https://github.com/logan-7743/car-assistant)。录音依赖 Paseo 内置的 ExpoTwoWayAudio 模块，已在 iPhone 上验证全屏入口，录音结束和发送仍待真机复测。如果显示“当前 Paseo 未提供原生录音模块”，说明这个客户端没有向插件提供所需的接口。
+1. 打开当前会话的 **Car mode / 车载模式**，点 **Tap to speak / 点击说话**。
+2. 说完点红色方块 **Tap to send / 结束并发送**，或停顿约 0.8 秒。每次录音限 20 秒，超时或点退出会丢弃当前录音。
+3. 屏幕预览最多四行，完整的回复正文按顺序朗读。代码块、表格和链接地址会被过滤。
+4. 点 **Stop reading / 停止朗读** 即可中断并开始下一轮。点 **Replay / 重播** 从头收听。退出或切到后台会停止朗读并关闭麦克风。
+
+合成超时、网络中断或服务端暂时不可用时，插件会自动重试一次。仍然失败时，屏幕显示原因，点 **Retry audio / 重试朗读** 从失败的片段继续，提问仅发送一次。认证失败、请求被拒绝或限流时会直接提示原因。
+
+全屏界面参考 [car-assistant](https://github.com/logan-7743/car-assistant)。录音和播放分别使用 Paseo 内置的 ExpoTwoWayAudio 和 ExpoAudio。已在 iPhone 上验证录音和发送，新版播放中断功能待真机复测。
 
 <p>
   <img src="docs/media/native-send.png" width="285" alt="深色全屏车载模式和大麦克风按钮">
-  <img src="docs/media/native-repeat.png" width="285" alt="车载模式中的简短回复和重播按钮">
+  <img src="docs/media/native-repeat.png" width="285" alt="全屏回复预览与停止朗读按钮">
 </p>
 
 ## 浏览器免提操作

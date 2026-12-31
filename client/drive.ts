@@ -1,6 +1,6 @@
 import { recordOnce } from "./native-microphone.ts";
 import { canRecord, microphone } from "./microphone.ts";
-import type { Drive } from "../shared/contract.ts";
+import type { AudioIssue, Drive } from "../shared/contract.ts";
 
 type Recognition = {
   lang: string;
@@ -20,17 +20,26 @@ type Browser = {
   navigator?: { wakeLock?: { request(type: "screen"): Promise<{ release(): Promise<void> }> } };
   document?: { hidden: boolean; addEventListener(name: string, fn: () => void): void; removeEventListener(name: string, fn: () => void): void };
 };
-type Reply = { session: string; stt?: boolean; language?: string; selected?: string; speech: string; audio?: string; waiting: boolean; accepted?: boolean };
+type Reply = { issue?: AudioIssue; call?: number; parts?: number; session: string; stt?: boolean; language?: string; selected?: string; speech: string; audio?: string; waiting: boolean; accepted?: boolean };
+const issueText: Record<AudioIssue, string> = {
+  auth: "语音服务认证失败，请检查密钥",
+  busy: "语音服务限流，请稍后重试",
+  timeout: "语音合成超时",
+  service: "语音服务暂时不可用",
+  invalid: "语音服务未返回有效音频",
+  network: "无法连接语音服务",
+  request: "语音服务拒绝请求，请检查语音配置",
+};
 type Rpc = (input: Drive) => Promise<Reply>;
 type Native = {
   level(value: number): void;
-  playAudio(source: { base64: string; mimeType: string }): Promise<void>;
+  playAudio(source: { base64: string; mimeType: string }, signal: AbortSignal): Promise<void>;
 };
 export const browser = globalThis as Browser;
 export const supported = (stt: boolean) => !!((stt ? canRecord : browser.SpeechRecognition || browser.webkitSpeechRecognition)
   && browser.speechSynthesis && browser.SpeechSynthesisUtterance);
 
-export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show: (status: string, canRepeat?: boolean, text?: string, ready?: boolean) => void, exit: (error?: string) => void, host = browser, native?: Native) {
+export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show: (status: string, canRepeat?: boolean, text?: string, ready?: boolean, retry?: boolean) => void, exit: (error?: string) => void, host = browser, native?: Native) {
   let capture: ReturnType<typeof recordOnce> | undefined;
   let language = "en-US";
   let recorder: Awaited<ReturnType<typeof microphone>> | undefined;
@@ -41,7 +50,9 @@ export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show
   let mic: Recognition | undefined, last: Reply | undefined;
   let audio: InstanceType<NonNullable<Browser["Audio"]>> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let playback = 0, speaking = false;
+  let playback: AbortController | undefined;
+  let clips: string[] = [];
+  let retryPart: number | undefined;
   const awake = host.navigator?.wakeLock?.request("screen").catch(() => undefined);
 
   function quiet() {
@@ -61,8 +72,7 @@ export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show
     quiet();
     recorder?.close();
     void awake?.then(lock => lock?.release()).catch(() => {});
-    if (audio) audio.pause();
-    if (speaking && !native) host.speechSynthesis!.cancel();
+    interrupt();
     host.document?.removeEventListener("visibilitychange", hidden);
     if (session) void rpc({ action: "stop", session }).catch(() => {});
     exit(error);
@@ -118,49 +128,97 @@ export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show
     } catch { stop("Couldn’t start the microphone."); }
   }
 
-  function speak(reply: Reply) {
+  function interrupt() {
+    if (!playback) return;
+    playback.abort();
+    playback = undefined;
+    if (audio) audio.pause();
+    else if (!native) host.speechSynthesis?.cancel();
+    audio = undefined;
+    if (ended) return;
+    if (native) ready();
+    else listen();
+  }
+
+  function playClip(base64: string, signal: AbortSignal) {
+    if (native) return native.playAudio({ base64, mimeType: "audio/mpeg" }, signal);
+    return new Promise<void>((resolve, reject) => {
+      const player = audio = new host.Audio!("data:audio/mpeg;base64," + base64);
+      player.onended = resolve;
+      player.onerror = () => reject(new Error("Playback failed"));
+      void player.play().catch(reject);
+    });
+  }
+
+  async function speak(reply: Reply, retry = false) {
     quiet();
-    const id = ++playback;
-    if (native) {
-      if (!reply.audio) return ready("语音合成不可用");
-      speaking = true;
-      show("正在朗读", false, reply.speech);
-      void native.playAudio({ base64: reply.audio, mimeType: "audio/mpeg" }).then(
-        () => ready(), () => ready("播放失败，可重播"),
-      );
-      return;
-    }
-    show("Speaking");
-    let finished = false;
-    function done() {
-      if (ended || finished || id !== playback) return;
-      finished = true;
-      speaking = false;
-      audio = undefined;
-      timer = setTimeout(listen, 450);
-    }
-    function fallback() {
-      if (ended || finished || id !== playback) return;
-      try {
-        const voice = new Voice(reply.speech);
-        voice.lang = /[\u3400-\u9fff]/.test(reply.speech) ? "zh-CN" : language;
-        voice.onend = done;
-        voice.onerror = () => { if (id === playback) stop("Couldn’t play the reply. Check the chat in Paseo."); };
-        speaking = true;
-        host.speechSynthesis!.speak(voice);
-      } catch { stop("Speech playback is unavailable."); }
-    }
-    if (!reply.audio || !host.Audio) return fallback();
+    playback = new AbortController();
+    const { signal } = playback;
+    const cache = reply === last ? clips : [];
+    const count = reply.parts || 1;
+    let played = retry ? (retryPart ?? 0) : 0;
+    retryPart = undefined;
+    const load = async (part: number): Promise<AudioIssue | undefined> => {
+      if (cache[part] || !reply.call || !reply.parts) return;
+      let issue: AudioIssue | undefined;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (issue === "auth" || issue === "request" || issue === "busy") break;
+        if (attempt) {
+          if (native && played === part && !signal.aborted) show("正在重试语音合成", false, reply.speech);
+          await new Promise(resolve => setTimeout(resolve, 600));
+        }
+        if (signal.aborted) return;
+        try {
+          const chunk = await rpc({ action: "audio", session, call: reply.call, part });
+          if (chunk.audio) {
+            cache[part] = chunk.audio;
+            return;
+          }
+          issue = chunk.issue ?? "invalid";
+        } catch { issue = "network"; }
+      }
+      return issue;
+    };
+    let issue: AudioIssue | undefined;
     try {
-      const player = audio = new host.Audio("data:audio/mpeg;base64," + reply.audio);
-      player.onended = done;
-      player.onerror = () => {
-        if (audio !== player) return;
+      if (!cache[played] && native) show("正在合成语音", false, reply.speech);
+      if (!native) show("Speaking");
+      if (!cache[played] && reply.parts) issue = await load(played);
+      while (!signal.aborted && played < count) {
+        const clip = cache[played];
+        if (!clip || (!native && !host.Audio)) throw new Error("Audio unavailable");
+        if (native) show("正在朗读", false, reply.speech);
+        const next = played + 1;
+        const pending = next < count ? load(next) : undefined;
+        await playClip(clip, signal);
+        if (signal.aborted) return;
         audio = undefined;
-        fallback();
-      };
-      void player.play().catch(player.onerror);
-    } catch { fallback(); }
+        played++;
+        issue = await pending;
+      }
+    } catch {
+      if (signal.aborted) return;
+      if (native) {
+        if (!reply.audio && !reply.parts) return ready("请在 Paseo 中启用语音合成");
+        retryPart = played;
+        return ready(issue ? issueText[issue] : "音频播放失败");
+      }
+      if (played) return stop("Playback interrupted. Check the chat for the rest.");
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const voice = new Voice(reply.speech);
+          voice.lang = /[\u3400-\u9fff]/.test(reply.speech) ? "zh-CN" : language;
+          voice.onend = resolve;
+          voice.onerror = () => reject(new Error("Playback failed"));
+          host.speechSynthesis!.speak(voice);
+        });
+      } catch { if (!signal.aborted) stop("Couldn’t play the reply. Check the chat in Paseo."); return; }
+    }
+    if (signal.aborted) return;
+    if (native) return ready();
+    playback = undefined;
+    audio = undefined;
+    timer = setTimeout(listen, 450);
   }
 
   async function send(words: string) {
@@ -168,17 +226,18 @@ export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show
     waiting = true;
     show(native ? "正在思考" : "Waiting for Paseo", false, native ? words : undefined);
     try {
-      let reply = await rpc({ action: "say", session, words });
-      while (!ended && reply.waiting) reply = await rpc({ action: "hear", session });
+      let reply = await rpc({ action: "say", session, words, deferAudio: true });
+      while (!ended && reply.waiting) reply = await rpc({ action: "hear", session, deferAudio: true });
       if (ended) return;
       waiting = false;
+      clips = reply.audio ? [reply.audio] : [];
       last = reply;
-      speak(reply);
+      void speak(reply);
     } catch { stop(native ? "连接中断，请回会话确认发送结果" : "Connection lost. Check Paseo to see whether your message arrived."); }
   }
 
   function repeat() {
-    if (last && !waiting && !ended && !speaking) speak(last);
+    if (last && !waiting && !ended && !playback) void speak(last, retryPart !== undefined);
   }
 
   host.document?.addEventListener("visibilitychange", hidden);
@@ -206,13 +265,15 @@ export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show
   }
   void start().catch(() => stop("Couldn’t start car mode. Check your connection to Paseo."));
   function ready(status = "点击说话") {
-    speaking = waiting = false;
-    if (!ended) show(status, !!last?.audio, last?.speech, true);
+    playback = undefined;
+    waiting = false;
+    if (!ended) show(status, !!last?.audio || !!last?.parts, last?.speech, true, retryPart !== undefined);
   }
 
   function press() {
+    if (playback) return interrupt();
     if (capture) return capture.submit();
-    if (!native || !session || ended || speaking || waiting) return;
+    if (!native || !session || ended || waiting) return;
     waiting = true;
     show("准备录音");
     capture = recordOnce(() => show("正在听"), native.level, async (audio, error) => {
@@ -229,5 +290,5 @@ export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show
       } catch { ready("识别失败，请重试"); }
     });
   }
-  return { stop, repeat, press };
+  return { stop, repeat, press, interrupt };
 }
