@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test, type TestContext } from "node:test";
+import { test as nodeTest, type TestContext } from "node:test";
 import { Address } from "../server/relay/place.ts";
 import type { SocketLike } from "../server/relay/line.ts";
 import { LATE_MS, Line, type LineState } from "../server/relay/line.ts";
@@ -12,6 +12,10 @@ import { atTheirs, type Ask } from "../server/relay/names.ts";
 import { whyNot } from "../server/relay/reach.ts";
 import { nameServer } from "./support/name-server.ts";
 import { until } from "./support/until.ts";
+import { workerdProblem } from "./support/workerd.ts";
+
+/** Skipped where the relay's engine can't run, instead of waiting a minute for each test. */
+const test = (name: string, fn: (t: TestContext) => Promise<void> | void) => nodeTest(name, { skip: workerdProblem ?? false }, t => fn(t));
 
 async function setup(t: TestContext) {
   const cf = await fakeCloudflare(), directory = await mkdtemp(join(tmpdir(), "voice-address-")), s = { cf, directory, now: Date.now(), there: (u: string) => cf.here(u), a: null as unknown as Address };

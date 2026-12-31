@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -13,6 +13,14 @@ import { until } from "./until.ts";
 const require = createRequire(import.meta.url);
 const BINARY = join(dirname(createRequire(require.resolve("workerd")).resolve(`@cloudflare/workerd-${platform()}-${arch() === "x64" ? "64" : arch()}/package.json`)), "bin", platform() === "win32" ? "workerd.exe" : "workerd");
 const text = (s: string) => JSON.stringify(s);
+
+/** Why this computer can't run the relay's engine, or null when it can: it needs a newer macOS than it may find. */
+export const workerdProblem: string | null = (() => {
+  if (!existsSync(BINARY)) return "workerd isn't installed: npm install";
+  const run = spawnSync(BINARY, ["--version"], { encoding: "utf8" }), said = `${run.stderr ?? ""}${run.stdout ?? ""}`, older = /built for macOS ([\d.]+) which is newer than running OS/.exec(said);
+  if (run.status === 0) return null;
+  return older ? `workerd needs macOS ${older[1]} or newer` : said.trim().split("\n")[0] || `workerd exited with ${run.status}`;
+})();
 
 async function freePort() { const s = createServer(); await new Promise<void>(r => s.listen(0, "127.0.0.1", r)); const { port } = s.address() as AddressInfo; await new Promise(r => s.close(r)); return port; }
 
@@ -46,7 +54,7 @@ const config :Workerd.Config = (
     async start() {
       child = spawn(BINARY, ["serve", "config.capnp"], { cwd: folder, stdio: ["ignore", "pipe", "pipe"], env: { PATH: process.env.PATH } });
       for (const s of [child.stdout!, child.stderr!]) s.on("data", d => output.push(String(d)));
-      await until("it answers", () => { if (child?.exitCode !== null) throw new Error(`workerd ended: ${output.join("").slice(0, 2_000)}`); return fetch(`http://127.0.0.1:${port}/`).then(r => r.status === 404, () => false); });
+      await until("it answers", () => { if (!child || child.exitCode !== null || child.signalCode !== null) throw new Error(`workerd ended: ${output.join("").slice(0, 2_000)}`); return fetch(`http://127.0.0.1:${port}/`).then(r => r.status === 404, () => false); });
     },
     async kill() { const c = child; child = null; if (!c || c.exitCode !== null) return; const gone = new Promise(r => c.once("exit", r)); c.kill("SIGKILL"); await gone; },
     /** Another version in its place: what it keeps stays, every connection closes. */

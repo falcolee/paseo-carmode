@@ -55,11 +55,11 @@ export class Facts {
   /** Null once the time is up. */
   private within<T>(p: Promise<T>, times = 1): Promise<T | null> {
     let t: ReturnType<typeof setTimeout>;
-    return Promise.race([p.catch(e => { this.o.log?.(`something couldn't be read: ${(e as Error).name}`); return null; }), new Promise<null>(r => { t = setTimeout(() => r(null), (this.o.limitMs ?? LIMIT_MS) * times); t.unref?.(); })]).finally(() => clearTimeout(t));
+    return Promise.race([p.catch(e => { this.o.log?.(`something couldn't be read: ${(e as Error).name}`); return null; }), new Promise<null>(r => { t = setTimeout(() => r(null), (this.o.limitMs ?? LIMIT_MS) * times); })]).finally(() => clearTimeout(t));
   }
   private async list(): Promise<Agent[]> {
     let t: ReturnType<typeof setTimeout>;
-    return Promise.race([this.o.paseo.agents(), new Promise<never>((_r, no) => { t = setTimeout(() => no(new Error("too slow")), (this.o.limitMs ?? LIMIT_MS) * LONGER); t.unref?.(); })]).finally(() => clearTimeout(t));
+    return Promise.race([this.o.paseo.agents(), new Promise<never>((_r, no) => { t = setTimeout(() => no(new Error("too slow")), (this.o.limitMs ?? LIMIT_MS) * LONGER); })]).finally(() => clearTimeout(t));
   }
   private async rows(): Promise<Row[] | null> {
     const page = async (n: number) => { const r = await this.o.ask("workstreams", { page: n, size: 100 }) as { rows?: unknown; pages?: unknown } | null; return r && Array.isArray(r.rows) ? { rows: r.rows as Row[], pages: Number(r.pages) || 1 } : null; };

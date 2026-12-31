@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, before, test } from "node:test";
+import { after, before, test as nodeTest, type TestContext } from "node:test";
 import { NOT_DELIVERED, UNKNOWN, UNREACHABLE, CLOSED } from "../relay/core.ts";
 import { Service } from "../server/service.ts";
 import type { Act } from "../shared/contract.ts";
@@ -12,6 +12,10 @@ import { fakeChats } from "./support/chat.ts";
 import { fakeFacts } from "./support/facts.ts";
 import { fakeCloudflare } from "./support/fake-cloudflare.ts";
 import { until } from "./support/until.ts";
+import { workerdProblem } from "./support/workerd.ts";
+
+/** Skipped where the relay's engine can't run, instead of waiting a minute for each test. */
+const test = (name: string, fn: (t: TestContext) => Promise<void> | void) => nodeTest(name, { skip: workerdProblem ?? false }, t => fn(t));
 
 /** Everything as it will run, but for Cloudflare's own computers, ChatGPT and the agent: the uploaded relay in Cloudflare's engine, and requests from outside. */
 let cf: Awaited<ReturnType<typeof fakeCloudflare>>, folder: string, s: Service, origin: string, chat = fakeChats(["assistant", "other"]);
@@ -37,10 +41,11 @@ async function signIn(app: "ChatGPT" | "Claude" = "ChatGPT", go = newPlace(), sa
 async function getIn(app: "ChatGPT" | "Claude" = "ChatGPT") { const x = await signIn(app), { code } = (await s.view()).connect!; assert.match(await x.a.tell(`the digits are ${code!.slice(0, 3)} ${code!.slice(3)}`), /^Connected\./); return x; }
 
 before(async () => {
+  if (workerdProblem) return;
   cf = await fakeCloudflare(); folder = await mkdtemp(join(tmpdir(), "voice-end-")); s = make();
   await s.act({ do: "chat", id: "assistant" });
 });
-after(async () => { await s.stop(); await cf.close(); await rm(folder, { recursive: true, force: true }); });
+after(async () => { if (workerdProblem) return; await s.stop(); await cf.close(); await rm(folder, { recursive: true, force: true }); });
 
 test("nothing is there before somebody sets it up, and nobody can connect before the address is kept", async () => {
   const v = await s.view();

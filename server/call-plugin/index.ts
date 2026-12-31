@@ -84,8 +84,8 @@ export function pluginCaller(invoke: InvokePluginRpc, options: PluginCallerOptio
       const value = await Promise.race([
         invoke(pluginId, method, input),
         new Promise<never>((_, reject) => {
+          // Not unref'd: a timeout that can't fire leaves the caller waiting forever when nothing else holds the loop.
           timer = setTimeout(() => reject(Object.assign(new Error(`${pluginId}.${method} took longer than ${timeoutMs} ms`), { code: "plugin_call_timeout" })), timeoutMs);
-          (timer as { unref?: () => void }).unref?.();
         }),
       ]);
       return { status: "ok", value: value as T };
