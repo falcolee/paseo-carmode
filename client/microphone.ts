@@ -1,0 +1,102 @@
+const RATE = 16000, BLOCK = 1024;
+type Stream = { getTracks(): { stop(): void }[] };
+type Processor = {
+  onaudioprocess: (event: { inputBuffer: { getChannelData(channel: number): Float32Array } }) => void;
+  connect(destination: unknown): void;
+  disconnect(): void;
+};
+type Context = {
+  sampleRate: number;
+  destination: unknown;
+  createMediaStreamSource(stream: Stream): { connect(node: Processor): void; disconnect(): void };
+  createScriptProcessor(size: number, input: number, output: number): Processor;
+  resume(): Promise<void>;
+  close(): Promise<void>;
+};
+const web = globalThis as unknown as {
+  AudioContext?: new (options: { sampleRate: number }) => Context;
+  navigator?: { mediaDevices?: { getUserMedia(options: object): Promise<Stream> } };
+};
+export const canRecord = !!(web.AudioContext && web.navigator?.mediaDevices?.getUserMedia);
+
+function wav(samples: Int16Array): string {
+  const bytes = new Uint8Array(44 + samples.byteLength);
+  const header = new DataView(bytes.buffer);
+  bytes.set(new TextEncoder().encode("RIFF....WAVEfmt "));
+  header.setUint32(4, bytes.length - 8, true);
+  header.setUint32(16, 16, true);
+  header.setUint16(20, 1, true);
+  header.setUint16(22, 1, true);
+  header.setUint32(24, RATE, true);
+  header.setUint32(28, RATE * 2, true);
+  header.setUint16(32, 2, true);
+  header.setUint16(34, 16, true);
+  bytes.set(new TextEncoder().encode("data"), 36);
+  header.setUint32(40, samples.byteLength, true);
+  for (let i = 0; i < samples.length; i++) header.setInt16(44 + i * 2, samples[i], true);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(binary);
+}
+
+// Keep a quarter second before speech. Drop a continuous 20-second burst rather than sending a partial order.
+export function segment(ready: (audio: string) => void) {
+  const samples = new Int16Array(RATE * 20 + BLOCK);
+  let length = 0, voiced = 0, silence = 0, noise = 0.004;
+  let floor = 1, blocks = 0;
+  return (block: Float32Array) => {
+    let power = 0;
+    for (const sample of block) power += sample * sample;
+    const rms = Math.sqrt(power / block.length);
+    // Relearn steady road noise even if it was above the initial threshold.
+    floor = Math.min(floor, rms);
+    if (++blocks === 32) {
+      noise = floor;
+      floor = 1;
+      blocks = 0;
+    }
+    if (rms > Math.max(0.012, noise * 2.5)) {
+      voiced += block.length;
+      silence = 0;
+    } else {
+      noise = noise * 0.9 + rms * 0.1;
+      silence += block.length;
+    }
+    if (length < RATE * 20) {
+      for (const sample of block) samples[length++] = Math.max(-32768, Math.min(32767, sample * 32768));
+    }
+    if (voiced && silence > RATE * 0.75) {
+      if (voiced > RATE * 0.2 && length < RATE * 20) ready(wav(samples.subarray(0, length)));
+      length = voiced = silence = 0;
+    } else if (!voiced && length > RATE / 4) {
+      samples.copyWithin(0, length - RATE / 4, length);
+      length = RATE / 4;
+    }
+  };
+}
+
+export async function microphone() {
+  const AudioContext = web.AudioContext!;
+  const context = new AudioContext({ sampleRate: RATE });
+  let stream: Stream | undefined;
+  function close() {
+    stream?.getTracks().forEach(track => track.stop());
+    void context.close().catch(() => {});
+  }
+  try {
+    if (context.sampleRate !== RATE) throw new Error("Unsupported audio sample rate.");
+    await context.resume();
+    stream = await web.navigator!.mediaDevices!.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    const source = context.createMediaStreamSource(stream);
+    const node = context.createScriptProcessor(BLOCK, 1, 1);
+    source.connect(node);
+    node.connect(context.destination);
+    let process: ((block: Float32Array) => void) | undefined;
+    node.onaudioprocess = event => process?.(event.inputBuffer.getChannelData(0));
+    return {
+      listen(ready: (audio: string) => void) { process = segment(ready); },
+      pause() { process = undefined; },
+      close() { process = undefined; node.disconnect(); source.disconnect(); close(); },
+    };
+  } catch (error) { close(); throw error; }
+}

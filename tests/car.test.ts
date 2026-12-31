@@ -1,0 +1,209 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { drive } from "../client/drive.ts";
+import { speechSettings } from "../server/speech.ts";
+import { segment } from "../client/microphone.ts";
+import { Service } from "../server/service.ts";
+import { fakeChats } from "./support/chat.ts";
+import { fakeFacts } from "./support/facts.ts";
+
+test("the composer starts in the open chat without changing the saved chat", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "voice-car-"));
+  const { chats, x } = fakeChats(["assistant", "other", "old"]);
+  const service = new Service({ directory, version: "test", chats, ...fakeFacts(), holdMs: 5 });
+  t.after(async () => { await service.stop(); await rm(directory, { recursive: true }); });
+  const start = (agentId: string) => service.drive({ action: "start", agentId });
+  x.info.get("old")!.archived = true;
+  await assert.rejects(start("missing"));
+  await assert.rejects(start("old"));
+  const first = await start("assistant");
+  assert.equal((await service.view()).chat, null);
+  const { session } = await start("other");
+  await assert.rejects(service.drive({ action: "say", session: first.session, words: "Late" }));
+  await service.drive({ action: "stop", session: first.session });
+  await service.drive({ action: "say", session, words: "Progress" });
+  assert.deepEqual(x.sent.map(m => m.chat), ["other"]);
+  const turn = x.begin("other", [x.sent[0].id]);
+  await service.turnEnded("other", x.end("other", turn, "Done."), "completed");
+  assert.match((await service.drive({ action: "hear", session })).speech, /^Done/);
+  assert.equal((await service.view()).chat, null);
+});
+
+test("car mode follows the selected chat, tracks the reply and expires on a chat change", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "voice-car-"));
+  const { chats, x } = fakeChats(["assistant", "other"]);
+  const service = new Service({ directory, version: "test", chats, ...fakeFacts(), holdMs: 5 });
+  t.after(async () => { await service.stop(); await rm(directory, { recursive: true }); });
+  await assert.rejects(service.drive({ action: "start" }));
+  await service.act({ do: "chat", id: "assistant" });
+  const { session } = await service.drive({ action: "start" });
+  const say = (words: string) => service.drive({ action: "say", session, words });
+  assert.equal((await say("Any news")).waiting, true);
+  assert.deepEqual(x.words(), ["Any news"]);
+  assert.match(x.sent[0].text, /never a permission/);
+  const turn = x.begin("assistant", [x.sent[0].id]);
+  await service.turnEnded("assistant", x.end("assistant", turn, "Ready. ```private code```"), "completed");
+  const reply = await service.drive({ action: "hear", session });
+  assert.match(reply.speech, /^Ready\./);
+  assert.doesNotMatch(reply.speech, /private|Tell the person/);
+  await service.act({ do: "counts", on: true });
+  await say("Continue");
+  const message = { agent: "assistant", message: x.sent[1].id, text: x.sent[1].text };
+  const result = await service.vouches(message);
+  assert.equal(result.counts && result.heard?.answers[0].turn, turn.id);
+  await service.act({ do: "chat", id: "other" });
+  assert.equal((await service.vouches(message)).counts, false);
+  await assert.rejects(say("Try again"));
+  assert.equal(x.sent.length, 2);
+});
+
+test("Paseo configuration supplies recognition and synthesis without sending credentials to the page", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "voice-audio-"));
+  const { chats, x } = fakeChats();
+  const service = new Service({ directory, version: "test", chats, ...fakeFacts(), holdMs: 5, speech: () => speechSettings(directory) });
+  t.after(async () => { await service.stop(); await rm(directory, { recursive: true }); });
+  const site = { provider: "openai", baseUrl: "https://speech.example/v1/", apiKey: "server-secret" };
+  const voiceMode = { enabled: true, stt: { ...site, language: "zh" }, tts: { ...site, voice: "sample" } };
+  const config = join(directory, "config.json");
+  await writeFile(config, JSON.stringify({ features: { voiceMode } }));
+  const page = await service.act({ do: "chat", id: "assistant" });
+  assert.deepEqual(page.speech, { language: "zh", tts: true, stt: true });
+  const start = await service.drive({ action: "start" });
+  assert.doesNotMatch(JSON.stringify([start, page]), /server-secret|speech.example/);
+  const { session } = start;
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    calls.push({ url, ...options });
+    if (url.endsWith("transcriptions")) return Response.json({ text: "你好助手，查询进度。" });
+    return new Response("mp3", { headers: { "Content-Type": "audio/mpeg" } });
+  });
+  let audio;
+  const process = segment(data => { audio = data; });
+  const silence = new Float32Array(1024);
+  for (let i = 0; i < 20; i++) process(silence);
+  assert.equal(audio, undefined);
+  for (let i = 0; i < 10; i++) process(new Float32Array(1024).fill(0.2));
+  for (let i = 0; i < 12; i++) process(silence);
+  const recognized = await service.drive({ action: "recognize", session, audio });
+  assert.equal(recognized.speech, "你好助手，查询进度。");
+  assert.equal(x.sent.length, 0);
+  assert.equal(calls[0].url, "https://speech.example/v1/audio/transcriptions");
+  assert.equal(calls[0].body.get("language"), "zh");
+  assert.equal(calls[0].body.get("model"), "whisper-1");
+  const wav = Buffer.from(await calls[0].body.get("file").arrayBuffer());
+  assert.equal(wav.toString("ascii", 0, 4), "RIFF");
+  assert.equal(wav.readUInt32LE(24), 16000);
+  assert.equal(wav.readUInt32LE(40), wav.length - 44);
+  await service.drive({ action: "say", session, words: "查询进度" });
+  const turn = x.begin("assistant", [x.sent[0].id]);
+  await service.turnEnded("assistant", x.end("assistant", turn, "完成了。"), "completed");
+  const reply = await service.drive({ action: "hear", session });
+  assert.equal(reply.audio, Buffer.from("mp3").toString("base64"));
+  assert.equal(calls[1].url, "https://speech.example/v1/audio/speech");
+  assert.deepEqual(JSON.parse(calls[1].body), { input: reply.speech, response_format: "mp3", voice: "sample", model: "tts-1" });
+  for (const call of calls) {
+    assert.equal(call.headers.Authorization, "Bearer server-secret");
+    assert.equal(call.redirect, "error");
+  }
+  await writeFile(config, JSON.stringify({ features: { voiceMode: { ...voiceMode, enabled: false }, dictation: { enabled: true, stt: site } } }));
+  const fallback = await speechSettings(directory);
+  assert.equal(fallback.stt?.apiKey, site.apiKey);
+  assert.equal(fallback.tts, undefined);
+  await writeFile(config, "{");
+  assert.equal((await speechSettings(directory)).stt, undefined);
+});
+
+test("only addressed speech sends, playback closes the microphone, repeat stays local and stop ends listening", async () => {
+  let mic, voice, ended = false;
+  const calls = [];
+  class Recognition {
+    start() { mic = this; }
+    abort() { mic = undefined; this.onend(); }
+    say(transcript) { this.onresult({ results: [{ isFinal: true, 0: { transcript } }] }); }
+  }
+  class Voice { constructor(text) { this.text = text; } }
+  const car = drive(async input => {
+    calls.push(input);
+    return { selected: "a", session: "s", speech: "Ready.", waiting: false };
+  }, "a", false, () => {}, () => { ended = true; }, {
+    webkitSpeechRecognition: Recognition, SpeechSynthesisUtterance: Voice,
+    speechSynthesis: { speak: v => { voice = v; }, cancel: () => {} },
+  });
+  await delay(0);
+  const first = mic;
+  mic.say("Background noise");
+  mic.say("Hey assistant, check progress.");
+  await delay(0);
+  assert.equal(mic, undefined);
+  first.say("Hey assistant, accidental echo");
+  assert.equal(voice.text, "Ready.");
+  voice.onend();
+  await delay(500);
+  mic.say("重复回答。");
+  assert.equal(mic, undefined);
+  voice.onend();
+  await delay(500);
+  mic.say("退出车载模式。");
+  assert.equal(ended, true);
+  assert.deepEqual(calls.map(c => c.action), ["start", "say", "stop"]);
+  assert.equal(calls[1].words, "check progress");
+  car.stop();
+});
+
+test("car mode uses Chinese Paseo recognition, pauses for playback and releases the microphone", async t => {
+  const calls = [];
+  let processor, player, stopped = false;
+  class Context {
+    sampleRate = 16000;
+    async resume() {}
+    async close() {}
+    createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+    createScriptProcessor() { return processor = { connect() {}, disconnect() {} }; }
+  }
+  class Audio {
+    constructor(src) { this.src = src; player = this; }
+    async play() {}
+    pause() {}
+  }
+  const stream = { getTracks: () => [{ stop() { stopped = true; } }] };
+  const oldContext = Object.getOwnPropertyDescriptor(globalThis, "AudioContext");
+  const oldMedia = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
+  t.after(() => {
+    if (oldContext) Object.defineProperty(globalThis, "AudioContext", oldContext);
+    else delete globalThis.AudioContext;
+    if (oldMedia) Object.defineProperty(navigator, "mediaDevices", oldMedia);
+    else delete navigator.mediaDevices;
+  });
+  Object.defineProperty(globalThis, "AudioContext", { value: Context, configurable: true });
+  Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia: async () => stream }, configurable: true });
+  const transcripts = ["旁边的谈话", "你好，助手，查询进度。", "退出车载模式。"];
+  const car = drive(async input => {
+    calls.push(input);
+    if (input.action === "recognize") return { speech: transcripts.shift() };
+    return { selected: "a", session: "s", stt: true, language: "zh", speech: "完成了。", audio: "bXAz", waiting: false };
+  }, "a", true, () => {}, () => {}, { Audio });
+  t.after(() => car.stop());
+  await delay(0);
+  async function utterance() {
+    for (let i = 0; i < 24; i++) {
+      const samples = new Float32Array(1024).fill(i < 10 ? 0.2 : 0);
+      processor.onaudioprocess({ inputBuffer: { getChannelData: () => samples } });
+    }
+    await delay(0);
+  }
+  await utterance();
+  await utterance();
+  assert.equal(player.src, "data:audio/mpeg;base64,bXAz");
+  await utterance();
+  assert.equal(transcripts.length, 1);
+  player.onended();
+  await delay(500);
+  await utterance();
+  assert.deepEqual(calls.map(c => c.action), ["start", "recognize", "recognize", "say", "recognize", "stop"]);
+  assert.equal(calls[3].words, "查询进度");
+  assert.equal(stopped, true);
+});
