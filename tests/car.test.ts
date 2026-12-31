@@ -170,12 +170,35 @@ test("native taps capture one clip each, release before recognition and replay l
   assert.equal(starts, 2);
   assert.deepEqual(played, Array(3).fill({ base64: "bXAz", mimeType: "audio/mpeg" }));
   assert.equal(calls[2].words, "查询进度");
+
+  // Quiet speech followed by a partial block must survive a manual stop.
+  car.press();
+  await delay(0);
+  const emit = listeners.get("onMicrophoneData");
+  const quiet = new Int16Array(12200).fill(120);
+  emit({ data: new Uint8Array(quiet.buffer) });
+  car.press();
+  car.press();
+  emit({ data: new Uint8Array(30000) });
+  await delay(0);
+  assert.equal(recording, false);
+  assert.equal(listeners.size, 0);
+  assert.deepEqual(Buffer.from(calls[7].audio, "base64").subarray(44), Buffer.from(quiet.buffer));
+
+  for (const data of [undefined, new Uint8Array(16000)]) {
+    car.press();
+    await delay(0);
+    if (data) listeners.get("onMicrophoneData")({ data });
+    car.press();
+    assert.equal(recording, false);
+    assert.equal(listeners.size, 0);
+  }
   car.press();
   await delay(0);
   car.stop();
   assert.equal(recording, false);
-  assert.equal(releases, 3);
-  assert.deepEqual(calls.map(call => call.action), ["start", "recognize", "say", "hear", "recognize", "say", "hear", "stop"]);
+  assert.equal(releases, 6);
+  assert.deepEqual(calls.map(call => call.action), ["start", "recognize", "say", "hear", "recognize", "say", "hear", "recognize", "say", "hear", "stop"]);
 });
 
 test("only addressed speech sends, playback closes the microphone, repeat stays local and stop ends listening", async () => {

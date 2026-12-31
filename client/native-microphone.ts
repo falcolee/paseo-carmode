@@ -35,7 +35,20 @@ export function recordOnce(started: () => void, level: (value: number) => void, 
     done(audio, error);
   }
 
+  const block = new Float32Array(BLOCK);
+  const process = segment(audio => finish(audio), true);
+  let used = 0, peak = 0, received = false;
+  function submit() {
+    if (closed || !recording) return;
+    if (!received) return finish(undefined, "未收到麦克风音频，请重试");
+    if (used) process(block.subarray(0, used));
+    if (closed) return;
+    const audio = process.finish();
+    finish(audio, audio ? undefined : "录音太短或没有声音，请重试");
+  }
+
   async function start() {
+    if (closed) return;
     if (!mic?.addListener || !mic.initialize) return finish(undefined, "当前 Paseo 未提供原生录音模块");
     let permission = await mic.getMicrophonePermissionsAsync();
     if (!permission.granted && !closed) permission = await mic.requestMicrophonePermissionsAsync();
@@ -44,12 +57,10 @@ export function recordOnce(started: () => void, level: (value: number) => void, 
     if (!await mic.initialize() || closed) return finish(undefined, "音频初始化失败");
     if (mic.isRecording() || mic.isPlaying()) return finish(undefined, "请先结束其他录音或播放");
 
-    const block = new Float32Array(BLOCK);
-    const process = segment(audio => finish(audio));
-    let used = 0, peak = 0;
     listeners.push(mic.addListener("onMicrophoneData", ({ data }) => {
       if (!recording || closed || typeof data === "boolean") return;
       const pcm = new DataView(data.buffer, data.byteOffset, data.byteLength);
+      if (pcm.byteLength >= 2) received = true;
       for (let i = 0; !closed && i + 1 < pcm.byteLength; i += 2) {
         const sample = pcm.getInt16(i, true) / 32768;
         peak = Math.max(peak, Math.abs(sample));
@@ -70,8 +81,8 @@ export function recordOnce(started: () => void, level: (value: number) => void, 
     if (!recording) return finish(undefined, "录音启动失败，请重试");
     level(0);
     started();
-    timer = setTimeout(() => finish(undefined, "录音超时，请分段说"), 20000);
+    timer = setTimeout(() => finish(undefined, received ? "录音超时，请分段说" : "未收到麦克风音频，请重试"), 20000);
   }
-  void start().catch(() => finish(undefined, "原生录音接口调用失败"));
-  return close;
+  void Promise.resolve().then(start).catch(() => finish(undefined, "原生录音接口调用失败"));
+  return { close, submit };
 }

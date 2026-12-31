@@ -31,7 +31,7 @@ export const supported = (stt: boolean) => !!((stt ? canRecord : browser.SpeechR
   && browser.speechSynthesis && browser.SpeechSynthesisUtterance);
 
 export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show: (status: string, canRepeat?: boolean, text?: string, ready?: boolean) => void, exit: (error?: string) => void, host = browser, native?: Native) {
-  let cancelRecording: (() => void) | undefined;
+  let capture: ReturnType<typeof recordOnce> | undefined;
   let language = "en-US";
   let recorder: Awaited<ReturnType<typeof microphone>> | undefined;
   let generation = 0;
@@ -46,8 +46,8 @@ export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show
 
   function quiet() {
     generation++;
-    cancelRecording?.();
-    cancelRecording = undefined;
+    capture?.close();
+    capture = undefined;
     recorder?.pause();
     clearTimeout(timer);
     const current = mic;
@@ -211,11 +211,12 @@ export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show
   }
 
   function press() {
+    if (capture) return capture.submit();
     if (!native || !session || ended || speaking || waiting) return;
     waiting = true;
     show("准备录音");
-    cancelRecording = recordOnce(() => show("正在听"), native.level, async (audio, error) => {
-      cancelRecording = undefined;
+    capture = recordOnce(() => show("正在听"), native.level, async (audio, error) => {
+      capture = undefined;
       if (!audio) return ready(error);
       show("正在识别");
       try {

@@ -2,7 +2,7 @@
 
 The composer pill passes the open chat ID to `voice.car` at startup. The server validates the chat and returns a session ID. Later requests use that session. Starting another session invalidates the previous one. The chat chosen in Settings belongs to the external apps.
 
-The mobile dashboard opens a full-screen modal. Each tap starts one capture through Paseo's ExpoTwoWayAudio module. A pause ends recording before transcription. The transcript goes to the open chat automatically. The dashboard displays the same short text sent to synthesis and plays the returned audio through Paseo. Replay uses the last clip. Backgrounding or leaving closes the microphone and ends the session.
+The mobile dashboard opens a full-screen modal. The microphone button starts one capture through Paseo's ExpoTwoWayAudio module. Tapping the stop button or pausing ends recording before transcription. Leaving the dashboard during capture discards the recording. The transcript goes to the open chat automatically. The dashboard displays the same short text sent to synthesis and plays the returned audio through Paseo. Replay uses the last clip. Backgrounding or leaving closes the microphone and ends the session.
 
 The browser segments microphone input into mono WAV clips. The daemon reads Paseo's speech configuration and sends each clip for transcription. The browser checks the wake phrase, sends the addressed request and pauses listening during playback. It can replay the last reply locally.
 

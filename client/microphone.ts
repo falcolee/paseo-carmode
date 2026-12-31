@@ -49,12 +49,12 @@ function wav(samples: Int16Array): string {
   return encoded;
 }
 
-// Keep a quarter second before speech. Drop a continuous 20-second burst rather than sending a partial order.
-export function segment(ready: (audio: string) => void) {
+// Web keeps a short pre-roll. A tapped recording keeps quiet speech too, for manual submission.
+export function segment(ready: (audio: string) => void, tapped = false) {
   const samples = new Int16Array(RATE * 20 + BLOCK);
   let length = 0, voiced = 0, silence = 0, noise = 0.004;
   let floor = 1, blocks = 0;
-  return (block: Float32Array) => {
+  function process(block: Float32Array) {
     let power = 0;
     for (const sample of block) power += sample * sample;
     const rms = Math.sqrt(power / block.length);
@@ -77,12 +77,19 @@ export function segment(ready: (audio: string) => void) {
     }
     if (voiced && silence > RATE * 0.75) {
       if (voiced > RATE * 0.2 && length < RATE * 20) ready(wav(samples.subarray(0, length)));
-      length = voiced = silence = 0;
-    } else if (!voiced && length > RATE / 4) {
+      if (!tapped) length = 0;
+      voiced = silence = 0;
+    } else if (!tapped && !voiced && length > RATE / 4) {
       samples.copyWithin(0, length - RATE / 4, length);
       length = RATE / 4;
     }
+  }
+  process.finish = () => {
+    if (length < RATE * 0.2 || length >= RATE * 20) return;
+    const clip = samples.subarray(0, length);
+    if (clip.some(sample => Math.abs(sample) > 32)) return wav(clip);
   };
+  return process;
 }
 
 export async function microphone() {

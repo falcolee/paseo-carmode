@@ -8,7 +8,7 @@ import { isLight, withAlpha } from "./theme";
 import { drive, supported } from "./drive";
 
 const native = Platform.OS === "ios" || Platform.OS === "android";
-const nativeTip = "打开会话，点击 Car mode，再点大麦克风说话。停顿后自动发送并朗读回复。";
+const nativeTip = "打开会话，点击 Car mode，再点大麦克风说话。再点一次或停顿后自动发送并朗读回复。";
 export const carTip = native ? nativeTip : "Open a chat and tap Car mode above the message box.";
 
 type PillProps = PluginComposerPillItemProps & { client: PluginClientContext };
@@ -35,7 +35,7 @@ function Dashboard({ client, agentId, close, theme }: PillProps & { close: () =>
   const size = Math.min(280, wide ? height * 0.52 : Math.min(width * 0.67, height * 0.34));
   const listening = state.status === "正在听";
   const speaking = state.status === "正在朗读";
-  const tint = listening ? colors.statusSuccess : colors.accent;
+  const tint = listening ? colors.statusDanger : colors.accent;
   useEffect(() => {
     type KeepAwake = { activate(tag: string): Promise<boolean>; deactivate(tag: string): Promise<boolean> };
     const awake = (globalThis as { expo?: { modules?: { ExpoKeepAwake?: KeepAwake } } }).expo?.modules?.ExpoKeepAwake;
@@ -74,16 +74,16 @@ function Dashboard({ client, agentId, close, theme }: PillProps & { close: () =>
         <View style={{ flex: 1, flexDirection: wide ? "row" : "column", alignItems: "center", justifyContent: "space-evenly", gap: 12 }}>
           <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 20, width: "100%" }}>
             <Text accessibilityLiveRegion="polite" style={{ color: state.text ? colors.foregroundMuted : colors.foreground,
-              fontWeight: "600", fontSize: state.text ? 20 : 32, textAlign: "center" }}>{state.status}</Text>
+              fontWeight: "600", fontSize: state.text ? 20 : 32, textAlign: "center" }}>{listening ? "正在听，点击结束并发送" : state.status}</Text>
             {!!state.text && <Text numberOfLines={4} adjustsFontSizeToFit minimumFontScale={0.74}
               style={{ color: colors.foreground, fontSize: 32, fontWeight: "600", textAlign: "center" }}>{state.text}</Text>}
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="点击说话" disabled={!state.ready} onPress={() => current.current?.press()}
+          <Pressable accessibilityRole="button" accessibilityLabel={listening ? "结束并发送" : "点击说话"} disabled={!state.ready && !listening} onPress={() => current.current?.press()}
             style={({ pressed }) => ({ width: size, height: size, borderRadius: size / 2, alignItems: "center", justifyContent: "center",
               opacity: pressed ? 0.72 : 1, backgroundColor: withAlpha(tint, 0.1), borderColor: withAlpha(tint, 0.28), borderWidth: 1 })}>
             <View style={{ padding: size * (listening ? 0.04 + level * 0.07 : 0.06), backgroundColor: withAlpha(tint, 0.22), borderRadius: size }}>
               <View style={{ width: size * 0.74, height: size * 0.74, borderRadius: size, backgroundColor: tint, alignItems: "center", justifyContent: "center" }}>
-                <Icon name={speaking ? "Volume2" : state.ready || listening ? "Mic" : "Ellipsis"} color={colors.accentForeground} size={size * 0.37} />
+                <Icon name={listening ? "Square" : speaking ? "Volume2" : state.ready ? "Mic" : "Ellipsis"} color={colors.accentForeground} size={size * 0.37} />
               </View>
             </View>
           </Pressable>

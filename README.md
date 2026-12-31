@@ -18,11 +18,11 @@ paseo plugin install "$PWD"
 ## iPhone、iPad 和 Android App
 
 1. 在当前会话点击 **Car mode** 进入深色全屏。点大麦克风，看到 **正在听** 后说一句话。
-2. 停顿约 0.8 秒后，插件关闭麦克风，按 Paseo 配置转写并自动发送到当前会话。每次录音限 20 秒，超时丢弃本次录音。
+2. 说完点红色方块 **结束并发送**，或停顿约 0.8 秒等待自动结束。插件关闭麦克风后转写并发送到当前会话。点 **退出** 可取消正在进行的录音。每次录音限 20 秒，超时丢弃本次录音。
 3. 回复以大字显示并自动朗读。长回复只取开头约 100 字，尽量在句末停止，全文保留在会话里。
 4. 点 **重播** 再听一次，点麦克风开始下一轮。点 **退出** 或切到后台结束车载会话。已开始的朗读可能继续播完。
 
-全屏界面参考 [car-assistant](https://github.com/logan-7743/car-assistant)。录音依赖 Paseo 内置的 ExpoTwoWayAudio 模块，iOS 真机兼容性仍待验证。如果显示“当前 Paseo 未提供原生录音模块”，说明这个客户端没有向插件提供所需的接口。
+全屏界面参考 [car-assistant](https://github.com/logan-7743/car-assistant)。录音依赖 Paseo 内置的 ExpoTwoWayAudio 模块，已在 iPhone 上验证全屏入口，录音结束和发送仍待真机复测。如果显示“当前 Paseo 未提供原生录音模块”，说明这个客户端没有向插件提供所需的接口。
 
 <p>
   <img src="docs/media/native-send.png" width="285" alt="深色全屏车载模式和大麦克风按钮">
