@@ -21,10 +21,12 @@ export const viewRpc = defineRpc({ name: "voice.view", input: z.object({}), outp
 const seconds = z.number().int().min(5).max(300);
 export const speechTimeouts = z.object({ recognition: seconds.default(110), synthesis: seconds.default(45) });
 export type SpeechTimeouts = z.infer<typeof speechTimeouts>;
+/** How long one recording may be. The upload limit below fits the longest one. */
+export const recordingSeconds = z.number().int().min(5).max(120).default(60);
 const drive = z.discriminatedUnion("action", [
   z.object({ action: z.literal("start"), timeouts: speechTimeouts.optional(), agentId: z.string().min(1).max(200).optional() }),
   z.object({ action: z.literal("poll"), session: z.uuid(), ticket: z.uuid() }),
-  z.object({ action: z.literal("recognize"), session: z.uuid(), audio: z.string().min(60).max(900000).base64() }),
+  z.object({ action: z.literal("recognize"), session: z.uuid(), audio: z.string().min(60).max(5_200_000).base64() }),
   z.object({ action: z.literal("say"), deferAudio: z.boolean().optional(), session: z.uuid(), words: z.string().min(1).max(2000) }),
   z.object({ action: z.literal("hear"), deferAudio: z.boolean().optional(), session: z.uuid() }),
   z.object({ action: z.literal("audio"), session: z.uuid(), call: z.number().int().positive(), part: z.number().int().nonnegative() }),

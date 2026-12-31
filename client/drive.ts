@@ -36,7 +36,7 @@ type Native = {
   playAudio(source: { base64: string; mimeType: string }, signal: AbortSignal): Promise<void>;
 };
 export const browser = globalThis as Browser;
-export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show: (status: string, canRepeat?: boolean, text?: string, ready?: boolean, retry?: boolean) => void, exit: (error?: string) => void, host = browser, native?: Native, timeouts?: SpeechTimeouts) {
+export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show: (status: string, canRepeat?: boolean, text?: string, ready?: boolean, retry?: boolean) => void, exit: (error?: string) => void, host = browser, native?: Native, timeouts?: SpeechTimeouts, recordSeconds?: number) {
   let capture: ReturnType<typeof recordOnce> | undefined;
   let language = "en-US";
   let recorder: Awaited<ReturnType<typeof microphone>> | undefined;
@@ -110,7 +110,7 @@ export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show
           command(reply.speech);
           if (id === generation && !ended) listen();
         } catch { if (id === generation) stop("Paseo couldn’t transcribe the audio. Check speech settings."); }
-      });
+      }, recordSeconds);
       show(waiting ? "Waiting for Paseo" : "Listening", !!last && !waiting);
       return;
     }
@@ -295,7 +295,7 @@ export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show
         if (words.length > 2000) return ready("内容太长，请分段说");
         await send(words);
       } catch { ready("识别失败，请重试"); }
-    });
+    }, recordSeconds);
   }
   return { stop, repeat, press, interrupt };
 }

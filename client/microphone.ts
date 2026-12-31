@@ -50,8 +50,9 @@ function wav(samples: Int16Array): string {
 }
 
 // Web keeps a short pre-roll. A tapped recording keeps quiet speech too, for manual submission.
-export function segment(ready: (audio: string) => void, tapped = false) {
-  const samples = new Int16Array(RATE * 20 + BLOCK);
+export function segment(ready: (audio: string) => void, tapped = false, maxSeconds = 20) {
+  const limit = RATE * maxSeconds;
+  const samples = new Int16Array(limit + BLOCK);
   let length = 0, voiced = 0, silence = 0, noise = 0.004;
   let floor = 1, blocks = 0;
   function process(block: Float32Array) {
@@ -72,11 +73,11 @@ export function segment(ready: (audio: string) => void, tapped = false) {
       noise = noise * 0.9 + rms * 0.1;
       silence += block.length;
     }
-    if (length < RATE * 20) {
+    if (length < limit) {
       for (const sample of block) samples[length++] = Math.max(-32768, Math.min(32767, sample * 32768));
     }
     if (voiced && silence > RATE * 0.75) {
-      if (voiced > RATE * 0.2 && length < RATE * 20) ready(wav(samples.subarray(0, length)));
+      if (voiced > RATE * 0.2) ready(wav(samples.subarray(0, length)));
       if (!tapped) length = 0;
       voiced = silence = 0;
     } else if (!tapped && !voiced && length > RATE / 4) {
@@ -85,7 +86,7 @@ export function segment(ready: (audio: string) => void, tapped = false) {
     }
   }
   process.finish = () => {
-    if (length < RATE * 0.2 || length >= RATE * 20) return;
+    if (length < RATE * 0.2) return;
     const clip = samples.subarray(0, length);
     if (clip.some(sample => Math.abs(sample) > 32)) return wav(clip);
   };
@@ -111,7 +112,7 @@ export async function microphone() {
     let process: ((block: Float32Array) => void) | undefined;
     node.onaudioprocess = event => process?.(event.inputBuffer.getChannelData(0));
     return {
-      listen(ready: (audio: string) => void) { process = segment(ready); },
+      listen(ready: (audio: string) => void, maxSeconds?: number) { process = segment(ready, false, maxSeconds); },
       pause() { process = undefined; },
       close() { process = undefined; node.disconnect(); source.disconnect(); close(); },
     };

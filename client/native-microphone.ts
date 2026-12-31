@@ -13,7 +13,7 @@ type NativeAudio = {
   addListener(name: string, handler: (event: { data: Uint8Array | boolean }) => void): { remove(): void };
 };
 
-export function recordOnce(started: () => void, level: (value: number) => void, done: (audio?: string, error?: string) => void) {
+export function recordOnce(started: () => void, level: (value: number) => void, done: (audio?: string, error?: string) => void, maxSeconds = 20) {
   const host = globalThis as { expo?: { modules?: { ExpoTwoWayAudio?: NativeAudio } } };
   const mic = host.expo?.modules?.ExpoTwoWayAudio;
   const listeners: { remove(): void }[] = [];
@@ -36,7 +36,7 @@ export function recordOnce(started: () => void, level: (value: number) => void, 
   }
 
   const block = new Float32Array(BLOCK);
-  const process = segment(audio => finish(audio), true);
+  const process = segment(audio => finish(audio), true, maxSeconds);
   let used = 0, peak = 0, received = false;
   function submit() {
     if (closed || !recording) return;
@@ -81,7 +81,7 @@ export function recordOnce(started: () => void, level: (value: number) => void, 
     if (!recording) return finish(undefined, "录音启动失败，请重试");
     level(0);
     started();
-    timer = setTimeout(() => finish(undefined, received ? "录音超时，请分段说" : "未收到麦克风音频，请重试"), 20000);
+    timer = setTimeout(() => finish(undefined, received ? "录音超时，请分段说" : "未收到麦克风音频，请重试"), maxSeconds * 1000);
   }
   void Promise.resolve().then(start).catch(() => finish(undefined, "原生录音接口调用失败"));
   return { close, submit };

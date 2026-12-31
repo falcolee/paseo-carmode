@@ -1,11 +1,11 @@
 import { defineSettings } from "@getpaseo/plugin";
 import { useSettings } from "@getpaseo/plugin/client";
-import { speechTimeouts } from "../shared/contract.ts";
+import { recordingSeconds, speechTimeouts } from "../shared/contract.ts";
 import { z } from "zod";
 
 const display = defineSettings({
   id: "display", scope: "device", version: 1,
-  schema: z.object({ timeouts: speechTimeouts.optional(), language: z.enum(["en", "zh"]).default("en") }),
+  schema: z.object({ timeouts: speechTimeouts.optional(), recordSeconds: recordingSeconds, language: z.enum(["en", "zh"]).default("en") }),
 });
 
 export function useDisplay() {

@@ -6,10 +6,10 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { drive } from "../client/drive.ts";
 import { speechSettings } from "../server/speech.ts";
-import { segment } from "../client/microphone.ts";
+import { BLOCK, RATE, segment } from "../client/microphone.ts";
 import { Service } from "../server/service.ts";
 import { CarSessions } from "../server/car.ts";
-import { speechTimeouts } from "../shared/contract.ts";
+import { recordingSeconds, speechTimeouts } from "../shared/contract.ts";
 import { randomUUID } from "node:crypto";
 import { fakeChats } from "./support/chat.ts";
 import { fakeFacts } from "./support/facts.ts";
@@ -397,4 +397,25 @@ test("a slow speech request is picked up in short polls, and the set timeout end
   t.mock.timers.tick(5000);
   assert.equal((await late).issue, "timeout");
   assert.equal(aborted, true);
+});
+
+test("a recording can run past 20 seconds up to the set limit", () => {
+  assert.equal(recordingSeconds.parse(undefined), 60);
+  assert.equal(recordingSeconds.safeParse(4).success, false);
+  assert.equal(recordingSeconds.safeParse(121).success, false);
+  const samples = (audio: string) => Buffer.from(audio, "base64").length - 44 >> 1;
+  const speak = (maxSeconds?: number) => {
+    let audio = "";
+    const process = segment(data => { audio = data; }, true, maxSeconds);
+    // A steady tone would be learned as road noise, so the voice dips now and then like a real one.
+    const loud = new Float32Array(BLOCK).fill(0.4), dip = new Float32Array(BLOCK).fill(0.01), quiet = new Float32Array(BLOCK);
+    for (let i = 0; i < Math.ceil(RATE * 25 / BLOCK); i++) process(i % 20 === 19 ? dip : loud);
+    for (let i = 0; i < 20 && !audio; i++) process(quiet);
+    return audio;
+  };
+  const long = samples(speak(30)) / RATE;
+  assert.ok(long > 25 && long < 26, `sent ${long} seconds`);
+  const capped = samples(speak()) / RATE;
+  assert.ok(capped >= 20 && capped < 20.1, `sent ${capped} seconds`);
+  assert.ok(speak(5).length < speak(30).length);
 });

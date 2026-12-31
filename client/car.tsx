@@ -58,7 +58,7 @@ function Dashboard({ agentId, close, theme }: PluginComposerPillItemProps & { cl
       update({ status, replay, text, ready, retry });
     }, error => {
       if (error) update({ status: error, replay: false, text: "", ready: false, retry: false });
-    }, undefined, { level: setLevel, playAudio: (source, signal) => playNative(source.base64, signal) }, settings.status === "ready" ? settings.values.timeouts : undefined);
+    }, undefined, { level: setLevel, playAudio: (source, signal) => playNative(source.base64, signal) }, settings.status === "ready" ? settings.values.timeouts : undefined, settings.status === "ready" ? settings.values.recordSeconds : undefined);
     current.current = session;
     const subscription = AppState.addEventListener("change", state => {
       if (state === "background") {
@@ -159,7 +159,7 @@ function Controls({ kit, agentId, title, close }: {
       if (!mounted) return;
       if (message) report(message);
       else close();
-    }, undefined, undefined, settings.status === "ready" ? settings.values.timeouts : undefined);
+    }, undefined, undefined, settings.status === "ready" ? settings.values.timeouts : undefined, settings.status === "ready" ? settings.values.recordSeconds : undefined);
     return () => { mounted = false; current.current?.stop(); };
   }, [agentId, settings.status]);
   if (error) return <>
