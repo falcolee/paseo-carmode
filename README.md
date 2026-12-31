@@ -4,13 +4,20 @@
 
 ## 安装
 
-在运行 Paseo 的电脑上执行以下命令。
+在运行 Paseo 的电脑上执行以下命令，直接从 GitHub 安装：
 
 ```sh
-git clone https://github.com/falcolee/paseo-carmode.git
-cd paseo-carmode
-paseo plugin install "$PWD"
+paseo plugin install git:falcolee/paseo-carmode
 ```
+
+也可以固定某个版本或改用本地目录：
+
+```sh
+paseo plugin install git:falcolee/paseo-carmode --ref v0.1.0-beta.12
+git clone https://github.com/falcolee/paseo-carmode.git && paseo plugin install "$PWD"
+```
+
+更新已安装的插件：`paseo plugin update paseo-carmode`，之后用 `paseo plugin reload paseo-carmode` 重载。
 
 - **Paseo 0.22.1** 支持从会话进入车载模式。插件会将语音消息标记为需要确认。
 - **Paseo 0.23 及以上** 的 **Settings → Paseo Carmode** 可切换车载界面语言，并调整语音识别与朗读的网络超时（默认 110 秒和 45 秒，5 到 300 秒）与每次录音最长秒数（默认 60 秒，5 到 120 秒）。改动在下次进入车载模式时生效。
