@@ -17,8 +17,7 @@
     "relay": "node scripts/relay-modules.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-concurrency=4 --experimental-strip-types tests/*.test.ts",
-    "readme:other-plugins": "node scripts/other-plugins/other-plugins.mjs",
-    "verify": "npm run typecheck && npm test && npm run readme:other-plugins -- --check"
+    "verify": "npm run typecheck && npm test"
   },
   "allowScripts": {
     "workerd": false

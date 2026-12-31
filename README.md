@@ -2,11 +2,6 @@
 
 在 Paseo 的当前会话里点击 **Car mode**，就能用语音提问、收听回复和重播上一条回答。插件复用 Paseo 的语音设置。
 
-<p>
-  <img src="docs/media/car-button.png" width="285" alt="会话输入框上方的 Car mode 按钮">
-  <img src="docs/media/car-mode.png" width="285" alt="车载模式正在监听，显示停止和重播按钮">
-</p>
-
 ## 安装
 
 在运行 Paseo 的电脑上执行以下命令。
@@ -27,11 +22,11 @@ paseo plugin install "$PWD"
 3. 回复以大字显示并自动朗读。长回复只取开头约 100 字，尽量在句末停止，全文保留在会话里。
 4. 点 **重播** 再听一次，点麦克风开始下一轮。点 **退出** 或切到后台结束车载会话。已开始的朗读可能继续播完。
 
-全屏界面参考 [car-assistant](https://github.com/logan-7743/car-assistant)。录音依赖 Paseo 内置的 ExpoTwoWayAudio 模块，属于实验功能。下面是 Paseo 中模拟原生麦克风的界面，iOS 真机兼容性待验证。如果显示“当前 Paseo 未提供原生录音模块”，说明这个客户端没有向插件提供所需的接口。
+全屏界面参考 [car-assistant](https://github.com/logan-7743/car-assistant)。录音依赖 Paseo 内置的 ExpoTwoWayAudio 模块，iOS 真机兼容性仍待验证。如果显示“当前 Paseo 未提供原生录音模块”，说明这个客户端没有向插件提供所需的接口。
 
 <p>
-  <img src="docs/media/native-send.png" width="285" alt="全屏车载麦克风">
-  <img src="docs/media/native-repeat.png" width="285" alt="回复播放后可重播或继续下一轮">
+  <img src="docs/media/native-send.png" width="285" alt="深色全屏车载模式和大麦克风按钮">
+  <img src="docs/media/native-repeat.png" width="285" alt="车载模式中的简短回复和重播按钮">
 </p>
 
 ## 浏览器免提操作
@@ -66,32 +61,6 @@ npm run verify
 ```
 
 参阅[会话与语音流程](docs/design.md)、[登录](docs/sign-in.md)和[中继](docs/relay.md)。
-
-<!-- other-plugins:start (generated from paseo-plugin-kit's other-plugins/plugins.mjs; refresh with `npm run readme:other-plugins`) -->
-
-<!-- prettier-ignore-start -->
-
-## Other plugins
-
-| | Plugin | What it does |
-| --- | --- | --- |
-| <a href="https://paseo.sh/plugins/tomgrin10/attach-secrets"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-attach-secrets/main/assets/icon.png" width="32" height="32" alt=""></a> | [Attach Secrets](https://paseo.sh/plugins/tomgrin10/attach-secrets) | Give an agent a key or password without pasting it into the chat. |
-| <a href="https://paseo.sh/plugins/tomgrin10/edit-messages"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-edit-messages/main/assets/icon.png" width="32" height="32" alt=""></a> | [Changed my mind](https://paseo.sh/plugins/tomgrin10/edit-messages) | Edit and delete messages you already sent; the agent gets a short correction. |
-| <a href="https://paseo.sh/plugins/tomgrin10/defer"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-defer/main/assets/icon.png" width="32" height="32" alt=""></a> | [Defer](https://paseo.sh/plugins/tomgrin10/defer) | Send a message to an agent later: after a delay, at a set time, or when your usage resets. |
-| <a href="https://paseo.sh/plugins/tomgrin10/dictation"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-dictation/main/assets/icon.png" width="32" height="32" alt=""></a> | [Dictation](https://paseo.sh/plugins/tomgrin10/dictation) | Dictate with a local model, and never lose a recording. |
-| <a href="https://paseo.sh/plugins/tomgrin10/follow-up"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/main/assets/icon.png" width="32" height="32" alt=""></a> | [Follow-up](https://paseo.sh/plugins/tomgrin10/follow-up) | Every agent, one inbox: what all your agents need from you, ranked. |
-| <a href="https://paseo.sh/plugins/tomgrin10/switcher"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-switcher/main/assets/icon.png" width="32" height="32" alt=""></a> | [Navigator](https://paseo.sh/plugins/tomgrin10/switcher) | Back and forward through the workspaces, sessions and pages you visited. |
-| <a href="https://paseo.sh/plugins/tomgrin10/voice"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-by-voice/main/assets/icon.png" width="32" height="32" alt=""></a> | [Paseo by voice](https://paseo.sh/plugins/tomgrin10/voice) | Talk with one of your agents in the ChatGPT or Claude app, when your hands are busy. |
-| <a href="https://paseo.sh/plugins/tomgrin10/slack"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-slack/main/assets/icon.png" width="32" height="32" alt=""></a> | [Paseo for Slack](https://paseo.sh/plugins/tomgrin10/slack) | Write to your agents from Slack, and get their answers in the thread. |
-| <a href="https://paseo.sh/plugins/tomgrin10/send-to-paseo"><img src="https://raw.githubusercontent.com/tomgrin10/send-to-paseo/main/plugin/assets/icon.png" width="32" height="32" alt=""></a> | [Send to Paseo](https://paseo.sh/plugins/tomgrin10/send-to-paseo) | Start an agent on the GitHub or Graphite pull request you're looking at. |
-| <a href="https://paseo.sh/plugins/tomgrin10/smart-session"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-smart-session/main/assets/icon.png" width="32" height="32" alt=""></a> | [Smart Session](https://paseo.sh/plugins/tomgrin10/smart-session) | See when your plan runs out, and let agents compact themselves at a safe point. |
-| <a href="https://paseo.sh/plugins/tomgrin10/transcript-search"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-transcript-search/main/assets/icon.png" width="32" height="32" alt=""></a> | [Transcript Search](https://paseo.sh/plugins/tomgrin10/transcript-search) | Find what was said in any past session, on every connected host. |
-| <a href="https://paseo.sh/plugins/tomgrin10/transfer"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-transfer/main/assets/icon.png" width="32" height="32" alt=""></a> | [Transfer](https://paseo.sh/plugins/tomgrin10/transfer) | Copy or move a workspace to another host, with its history and conversations. |
-| <a href="https://paseo.sh/plugins/tomgrin10/vitals"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-vitals/main/assets/icon.png" width="32" height="32" alt=""></a> | [Vitals](https://paseo.sh/plugins/tomgrin10/vitals) | CPU, RAM and disk meters, and how much memory each agent uses. |
-
-<!-- prettier-ignore-end -->
-
-<!-- other-plugins:end -->
 
 ## License
 

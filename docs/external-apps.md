@@ -2,12 +2,6 @@
 
 ## Ask, hear, decide
 
-<p>
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="media/voice-talk-light.gif">
-  <img alt="A spoken question arrives in the Paseo chat and its answer is heard on the phone. The person says: put that on the page, please. The agent does it and says so" src="media/voice-talk.gif">
-</picture>
-</p>
 
 - **Answers are short enough to be heard.** The whole answer is in the chat.
 - **Longer work:** you hear at once that Paseo has it, and the answer when it is there.
@@ -23,12 +17,6 @@ Everything happens in Paseo, in **Settings → paseo-carmode**:
 3. **Add it in ChatGPT or Claude.** Once, on a computer. After that it works in the app on your phone too. On ChatGPT Business only an owner or admin can add it.
 4. **Say six digits.** Until Paseo has heard them, the new connection reaches nothing.
 
-<p>
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="media/voice-setup-light.png">
-  <img alt="The last step in Settings: Tell Paseo the digits, with a button that copies the sentence and one that opens ChatGPT" src="media/voice-setup.png">
-</picture>
-</p>
 
 Before you drive, ask Paseo something once. The app asks on the screen whether it may send that, and you can allow it for the conversation.
 
@@ -36,12 +24,6 @@ Before you drive, ask Paseo something once. The app asks on the screen whether i
 
 Settings asks you once whether what you say counts like what you type.
 
-<p>
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="media/voice-counts-light.png">
-  <img alt="Settings asks: Should what you say count like what you type? Two buttons: Yes, like typed, and No, wait for my press" src="media/voice-counts.png">
-</picture>
-</p>
 
 - **Yes:** the agent does it at once, also sending, merging or deleting, and tells you what went out and to whom. If it isn't clear who or what you mean, it asks one short question.
 - **No, or not answered yet:** it gets everything ready, and whatever others would see or can't be undone waits for your press in Paseo.
@@ -57,12 +39,6 @@ You can change your answer at any time. When Paseo itself asks whether an agent 
 
 "What are my agents doing?" can be answered right away, without waiting for a chat. This is off until you turn it on, and you can leave projects out.
 
-<p>
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="media/voice-reads-light.png">
-  <img alt="Settings, before it is turned on: what goes to OpenAI or Anthropic, and a list of projects to leave out" src="media/voice-reads.png">
-</picture>
-</p>
 
 - The app can only read. What you say to an agent goes to the chat you picked, and that one passes it on.
 - With [Follow-up](https://github.com/tomgrin10/paseo-follow-up) you also hear what needs you first. Without it you hear who runs and who waits.

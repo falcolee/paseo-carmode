@@ -4,8 +4,8 @@
   "icon": "assets/icon.png",
   "description": "Hands-free voice control and spoken replies in the current Paseo chat.",
   "media": [
-    "docs/media/car-mode.png",
-    "docs/media/car-button.png"
+    "docs/media/native-send.png",
+    "docs/media/native-repeat.png"
   ],
   "requirements": {
     "paseo": ">=0.22.1"
