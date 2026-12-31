@@ -1,6 +1,6 @@
 import { recordOnce } from "./native-microphone.ts";
 import { canRecord, microphone } from "./microphone.ts";
-import type { AudioIssue, Drive, SpeechTimeouts } from "../shared/contract.ts";
+import { recordingSeconds, type AudioIssue, type Drive, type SpeechTimeouts } from "../shared/contract.ts";
 
 type Recognition = {
   lang: string;
@@ -36,7 +36,7 @@ type Native = {
   playAudio(source: { base64: string; mimeType: string }, signal: AbortSignal): Promise<void>;
 };
 export const browser = globalThis as Browser;
-export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show: (status: string, canRepeat?: boolean, text?: string, ready?: boolean, retry?: boolean) => void, exit: (error?: string) => void, host = browser, native?: Native, timeouts?: SpeechTimeouts, recordSeconds?: number) {
+export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show: (status: string, canRepeat?: boolean, text?: string, ready?: boolean, retry?: boolean) => void, exit: (error?: string) => void, host = browser, native?: Native, timeouts?: SpeechTimeouts, recordSeconds = recordingSeconds.parse(undefined)) {
   let capture: ReturnType<typeof recordOnce> | undefined;
   let language = "en-US";
   let recorder: Awaited<ReturnType<typeof microphone>> | undefined;

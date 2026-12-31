@@ -3,13 +3,14 @@ import { useEffect, useRef, useState } from "react";
 import { AppState, Modal, SafeAreaView, useWindowDimensions, Platform, Pressable, Text, View } from "react-native";
 import { useAgent, useRpc, type PluginComposerPillItemProps, type PluginComposerPillPopoverProps } from "@getpaseo/plugin/client";
 import { ComposerPill, Icon } from "@getpaseo/plugin/client/ui";
-import { carRpc } from "../shared/contract.ts";
+import { carRpc, recordingSeconds } from "../shared/contract.ts";
 import { useKit, type Kit } from "./parts";
 import { isLight, withAlpha } from "./theme";
 import { statusLabel, useDisplay } from "./language";
 import { drive } from "./drive";
 
 const native = Platform.OS === "ios" || Platform.OS === "android";
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 export function CarPill(props: PluginComposerPillItemProps) {
   const [active, setActive] = useState(false);
   const { zh } = useDisplay();
@@ -36,6 +37,7 @@ function Dashboard({ agentId, close, theme }: PluginComposerPillItemProps & { cl
   const speaking = ["正在朗读", "正在合成语音", "正在重试语音合成"].includes(state.status);
   const tint = listening ? colors.statusDanger : palette.statusSuccess;
   const [seconds, setSeconds] = useState(0);
+  const limit = settings.status === "ready" ? settings.values.recordSeconds : recordingSeconds.parse(undefined);
   useEffect(() => {
     if (!listening) return;
     setSeconds(0);
@@ -58,7 +60,7 @@ function Dashboard({ agentId, close, theme }: PluginComposerPillItemProps & { cl
       update({ status, replay, text, ready, retry });
     }, error => {
       if (error) update({ status: error, replay: false, text: "", ready: false, retry: false });
-    }, undefined, { level: setLevel, playAudio: (source, signal) => playNative(source.base64, signal) }, settings.status === "ready" ? settings.values.timeouts : undefined, settings.status === "ready" ? settings.values.recordSeconds : undefined);
+    }, undefined, { level: setLevel, playAudio: (source, signal) => playNative(source.base64, signal) }, settings.status === "ready" ? settings.values.timeouts : undefined, limit);
     current.current = session;
     const subscription = AppState.addEventListener("change", state => {
       if (state === "background") {
@@ -93,7 +95,7 @@ function Dashboard({ agentId, close, theme }: PluginComposerPillItemProps & { cl
                 fontSize: preview ? 19 : 24, textAlign: "center" }}>{caption}</Text>
             </View>
             {listening && <Text style={{ color: colors.foreground, fontVariant: ["tabular-nums"], fontSize: 44, fontWeight: "600" }}>
-              0:{String(seconds).padStart(2, "0")}<Text style={{ fontSize: 22, color: colors.foregroundMuted }}> / 0:20</Text>
+              {clock(seconds)}<Text style={{ fontSize: 22, color: colors.foregroundMuted }}> / {clock(limit)}</Text>
             </Text>}
             {!!preview && <Text numberOfLines={wide || height < 700 ? 3 : 4} ellipsizeMode="tail"
               style={{ color: colors.foreground, fontSize: wide ? 28 : 30, fontWeight: "600", textAlign: "center", maxWidth: 660 }}>{preview}</Text>}
@@ -145,6 +147,7 @@ function Controls({ kit, agentId, title, close }: {
   const [canRepeat, setRepeat] = useState(false);
   const [status, show] = useState("Starting"), [error, report] = useState("");
   const rpc = useRpc(carRpc), current = useRef<ReturnType<typeof drive> | null>(null);
+  const limit = settings.status === "ready" ? settings.values.recordSeconds : recordingSeconds.parse(undefined);
   useEffect(() => {
     if (settings.status === "loading") return;
     let mounted = true;
@@ -159,7 +162,7 @@ function Controls({ kit, agentId, title, close }: {
       if (!mounted) return;
       if (message) report(message);
       else close();
-    }, undefined, undefined, settings.status === "ready" ? settings.values.timeouts : undefined, settings.status === "ready" ? settings.values.recordSeconds : undefined);
+    }, undefined, undefined, settings.status === "ready" ? settings.values.timeouts : undefined, limit);
     return () => { mounted = false; current.current?.stop(); };
   }, [agentId, settings.status]);
   if (error) return <>
