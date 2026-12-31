@@ -1,4 +1,4 @@
-> The Settings page shows only the display language and speech timeouts. The switches and choices described below still hold on the server for setups that already made them.
+> The Settings page shows only the display language, the speech timeouts and the longest recording. The switches and choices described below still hold on the server for setups that already made them.
 
 # Car mode
 

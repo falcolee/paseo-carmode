@@ -8,7 +8,7 @@ const pack = JSON.parse(read("package.json")) as { files: string[]; dependencies
 const shipped = pack.files.flatMap(f => f.endsWith("/") ? (readdirSync(join(ROOT, f), { recursive: true }) as string[]).map(n => f + n) : [f]).filter(f => /\.(?:tsx?|mjs)$/.test(f));
 const importsOf = (text: string) => [...text.matchAll(/(?:from|import)\s*\(?\s*"([^"]+)"/g)].map(m => m[1]!);
 /** What Paseo has for a plugin. Anything else, a type too, can't be found once the plugin is installed. */
-const THERE = [/^@getpaseo\/plugin(\/|$)/, /^node:/, /^react$/, /^react-native$/, /^@tanstack\/react-query$/, /^zod$/];
+const THERE = [/^@getpaseo\/plugin(\/|$)/, /^node:/, /^react$/, /^react-native$/, /^zod$/];
 
 test("an installed plugin finds everything it imports", () => {
   assert.ok(shipped.length > 20); assert.equal(pack.dependencies, undefined, "nothing is installed with it");
