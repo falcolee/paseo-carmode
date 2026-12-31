@@ -13,7 +13,7 @@ paseo plugin install git:falcolee/paseo-carmode
 也可以固定某个版本或改用本地目录：
 
 ```sh
-paseo plugin install git:falcolee/paseo-carmode --ref v0.1.0-beta.14
+paseo plugin install git:falcolee/paseo-carmode --ref v0.1.0-beta.15
 git clone https://github.com/falcolee/paseo-carmode.git && paseo plugin install "$PWD"
 ```
 
