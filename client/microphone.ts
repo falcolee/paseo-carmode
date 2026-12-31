@@ -1,4 +1,4 @@
-const RATE = 16000, BLOCK = 1024;
+export const RATE = 16000, BLOCK = 1024;
 type Stream = { getTracks(): { stop(): void }[] };
 type Processor = {
   onaudioprocess: (event: { inputBuffer: { getChannelData(channel: number): Float32Array } }) => void;
@@ -22,7 +22,10 @@ export const canRecord = !!(web.AudioContext && web.navigator?.mediaDevices?.get
 function wav(samples: Int16Array): string {
   const bytes = new Uint8Array(44 + samples.byteLength);
   const header = new DataView(bytes.buffer);
-  bytes.set(new TextEncoder().encode("RIFF....WAVEfmt "));
+  function ascii(offset: number, text: string) {
+    for (let i = 0; i < text.length; i++) bytes[offset + i] = text.charCodeAt(i);
+  }
+  ascii(0, "RIFF....WAVEfmt ");
   header.setUint32(4, bytes.length - 8, true);
   header.setUint32(16, 16, true);
   header.setUint16(20, 1, true);
@@ -31,12 +34,19 @@ function wav(samples: Int16Array): string {
   header.setUint32(28, RATE * 2, true);
   header.setUint16(32, 2, true);
   header.setUint16(34, 16, true);
-  bytes.set(new TextEncoder().encode("data"), 36);
+  ascii(36, "data");
   header.setUint32(40, samples.byteLength, true);
   for (let i = 0; i < samples.length; i++) header.setInt16(44 + i * 2, samples[i], true);
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-  return btoa(binary);
+  // Hermes builds may lack btoa.
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  let encoded = "";
+  for (let i = 0; i < bytes.length; i += 3) {
+    const value = bytes[i] << 16 | (bytes[i + 1] ?? 0) << 8 | (bytes[i + 2] ?? 0);
+    encoded += alphabet[value >>> 18] + alphabet[value >>> 12 & 63];
+    encoded += i + 1 < bytes.length ? alphabet[value >>> 6 & 63] : "=";
+    encoded += i + 2 < bytes.length ? alphabet[value & 63] : "=";
+  }
+  return encoded;
 }
 
 // Keep a quarter second before speech. Drop a continuous 20-second burst rather than sending a partial order.

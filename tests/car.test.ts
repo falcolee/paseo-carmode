@@ -100,8 +100,9 @@ test("Paseo configuration supplies recognition and synthesis without sending cre
   assert.equal(wav.readUInt32LE(40), wav.length - 44);
   await service.drive({ action: "say", session, words: "查询进度" });
   const turn = x.begin("assistant", [x.sent[0].id]);
-  await service.turnEnded("assistant", x.end("assistant", turn, "完成了。"), "completed");
+  await service.turnEnded("assistant", x.end("assistant", turn, "完成了。" + "详细说明".repeat(30)), "completed");
   const reply = await service.drive({ action: "hear", session });
+  assert.equal(reply.speech, "完成了。…");
   assert.equal(reply.audio, Buffer.from("mp3").toString("base64"));
   assert.equal(calls[1].url, "https://speech.example/v1/audio/speech");
   assert.deepEqual(JSON.parse(calls[1].body), { input: reply.speech, response_format: "mp3", voice: "sample", model: "tts-1" });
@@ -117,27 +118,64 @@ test("Paseo configuration supplies recognition and synthesis without sending cre
   assert.equal((await speechSettings(directory)).stt, undefined);
 });
 
-test("native dictation sends one draft per tap and acknowledges only accepted messages", async () => {
-  const calls = [], played = [], accepted = [];
+test("native taps capture one clip each, release before recognition and replay locally", async t => {
+  const calls = [], played = [], listeners = new Map();
+  let recording = false, releases = 0, starts = 0;
+  const mic = {
+    async getMicrophonePermissionsAsync() { return { granted: true }; },
+    async initialize() { return true; },
+    isRecording: () => recording,
+    isPlaying: () => false,
+    startDictation() { starts++; return recording = true; },
+    toggleRecording(on) { recording = on; },
+    releaseAudioSession() { releases++; },
+    addListener(name, listener) {
+      listeners.set(name, listener);
+      return { remove: () => listeners.delete(name) };
+    },
+  };
+  const previous = globalThis.expo;
+  globalThis.expo = { modules: { ExpoTwoWayAudio: mic } };
+  t.after(() => { if (previous) globalThis.expo = previous; else delete globalThis.expo; });
   const car = drive(async input => {
     calls.push(input);
-    const ok = input.action === "say" && input.words === "查询进度";
-    return { selected: "a", session: "s", stt: true, accepted: ok, waiting: ok, audio: "bXAz" };
+    if (input.action === "recognize") {
+      assert.equal(recording, false);
+      assert.equal(Buffer.from(input.audio, "base64").toString("ascii", 0, 4), "RIFF");
+      return { speech: "查询进度" };
+    }
+    return { selected: "a", session: "s", stt: true, waiting: input.action === "say", audio: "bXAz", speech: "完成了。" };
   }, "a", undefined, () => {}, error => assert.equal(error, undefined), {}, {
-    words: "查询进度", accepted: words => accepted.push(words), playAudio: async audio => { played.push(audio); },
+    level() {}, playAudio: async audio => { played.push(audio); },
   });
   await delay(0);
+  assert.equal(starts, 0);
+  for (let i = 0; i < 2; i++) {
+    car.press();
+    car.press();
+    await delay(0);
+    const samples = new Int16Array(24576);
+    samples.fill(8192, 0, 8192);
+    const bytes = new Uint8Array(samples.buffer);
+    const emit = listeners.get("onMicrophoneData");
+    emit({ data: bytes.subarray(0, 640) });
+    emit({ data: bytes.subarray(640) });
+    emit({ data: bytes });
+    await delay(0);
+    assert.equal(listeners.size, 0);
+    assert.equal(releases, i + 1);
+  }
   car.repeat();
   await delay(0);
-  assert.deepEqual(played, Array(2).fill({ base64: "bXAz", mimeType: "audio/mpeg" }));
-  assert.equal(calls[1].words, "查询进度");
-  assert.deepEqual(calls.map(call => call.action), ["start", "say", "hear"]);
-  car.submit("下一步");
-  car.submit("下一步");
+  assert.equal(starts, 2);
+  assert.deepEqual(played, Array(3).fill({ base64: "bXAz", mimeType: "audio/mpeg" }));
+  assert.equal(calls[2].words, "查询进度");
+  car.press();
   await delay(0);
   car.stop();
-  assert.deepEqual(accepted, ["查询进度"]);
-  assert.deepEqual(calls.map(call => call.action), ["start", "say", "hear", "say", "stop"]);
+  assert.equal(recording, false);
+  assert.equal(releases, 3);
+  assert.deepEqual(calls.map(call => call.action), ["start", "recognize", "say", "hear", "recognize", "say", "hear", "stop"]);
 });
 
 test("only addressed speech sends, playback closes the microphone, repeat stays local and stop ends listening", async () => {

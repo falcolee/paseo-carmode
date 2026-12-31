@@ -1,66 +1,103 @@
 import { useEffect, useRef, useState } from "react";
-import { AppState, Platform, Pressable, Text, View } from "react-native";
-import { useAgent, useComposers, useRpc, type PluginClientContext, type PluginComposerPillItemProps, type PluginComposerPillPopoverProps } from "@getpaseo/plugin/client";
+import { AppState, Modal, SafeAreaView, useWindowDimensions, Platform, Pressable, Text, View } from "react-native";
+import { useAgent, useRpc, type PluginClientContext, type PluginComposerPillItemProps, type PluginComposerPillPopoverProps } from "@getpaseo/plugin/client";
 import { ComposerPill, Icon } from "@getpaseo/plugin/client/ui";
 import { carRpc, type View as Settings } from "../shared/contract.ts";
 import { Card, Group, useKit, type Kit } from "./parts";
-import { Button } from "./kit";
+import { isLight, withAlpha } from "./theme";
 import { drive, supported } from "./drive";
 
 const native = Platform.OS === "ios" || Platform.OS === "android";
-const nativeTip = "Tap Car mode, then use Paseo’s mic and the pencil to insert text. Tap Send and read reply.";
+const nativeTip = "打开会话，点击 Car mode，再点大麦克风说话。停顿后自动发送并朗读回复。";
 export const carTip = native ? nativeTip : "Open a chat and tap Car mode above the message box.";
 
 type PillProps = PluginComposerPillItemProps & { client: PluginClientContext };
 
 export function CarPill(props: PillProps) {
   const [active, setActive] = useState(false);
-  if (active) return <DraftPanel key={props.agentId} {...props} close={() => setActive(false)} />;
+  if (active) return <Dashboard key={props.agentId} {...props} close={() => setActive(false)} />;
   return <ComposerPill label="Car mode" icon="Car" onPress={() => native ? setActive(true) : props.openPopover(CarPopover)} />;
 }
 
-// Keep the composer accessible while Paseo owns the dictation controls.
-function DraftPanel({ client, agentId, close, layout, theme }: PillProps & { close: () => void }) {
-  const kit = useKit(theme, layout.compact);
-  const [composer] = useComposers({ agentId });
-  const words = composer?.prompt ?? "";
+function Dashboard({ client, agentId, close, theme }: PillProps & { close: () => void }) {
+  const palette = theme.colors;
+  const colors = isLight(palette) ? {
+    ...palette, surface0: palette.foreground, foreground: palette.surface0,
+    surface2: withAlpha(palette.surface0, 0.1), foregroundMuted: withAlpha(palette.surface0, 0.72),
+  } : palette;
+  const title = useAgent(agentId, agent => agent.title);
   const rpc = useRpc(carRpc);
   const current = useRef<ReturnType<typeof drive> | null>(null);
-  const [status, show] = useState("");
-  const [canRepeat, setRepeat] = useState(false);
+  const [state, update] = useState({ status: "连接中", replay: false, text: "", ready: false });
+  const [level, setLevel] = useState(0);
+  const { width, height } = useWindowDimensions();
+  const wide = width > height;
+  const size = Math.min(280, wide ? height * 0.52 : Math.min(width * 0.67, height * 0.34));
+  const listening = state.status === "正在听";
+  const speaking = state.status === "正在朗读";
+  const tint = listening ? colors.statusSuccess : colors.accent;
   useEffect(() => {
+    type KeepAwake = { activate(tag: string): Promise<boolean>; deactivate(tag: string): Promise<boolean> };
+    const awake = (globalThis as { expo?: { modules?: { ExpoKeepAwake?: KeepAwake } } }).expo?.modules?.ExpoKeepAwake;
+    const tag = "paseo-carmode";
+    void awake?.activate(tag).catch(() => {});
+    const session = drive(rpc, agentId, undefined, (status, replay = false, text = "", ready = false) => {
+      update({ status, replay, text, ready });
+    }, error => {
+      if (error) update({ status: error, replay: false, text: "", ready: false });
+    }, undefined, { level: setLevel, playAudio: source => client.playAudio(source) });
+    current.current = session;
     const subscription = AppState.addEventListener("change", state => {
-      if (state === "background") close();
+      if (state === "background") {
+        session.stop();
+        close();
+      }
     });
-    return () => { subscription.remove(); current.current?.stop(); };
-  }, []);
+    return () => {
+      subscription.remove();
+      session.stop();
+      void awake?.deactivate(tag).catch(() => {});
+    };
+  }, [agentId]);
 
-  function send() {
-    if (!words.trim() || words.length > 2000) return;
-    if (current.current) return current.current.submit(words);
-    show("Starting");
-    current.current = drive(rpc, agentId, undefined, (text, replay = false) => {
-      show(replay ? "" : text);
-      setRepeat(replay);
-    }, error => { if (error) show(error); }, undefined, {
-      words,
-      accepted(sent) {
-        const [latest] = client.composers({ agentId });
-        if (latest?.prompt === sent) latest.setPrompt("");
-      },
-      playAudio: source => client.playAudio(source),
-    });
-  }
-  return <View style={{ width: 284, gap: 8, paddingVertical: 4 }}>
-    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-      <Button theme={theme} compact title="Exit car mode" icon="X" onPress={close} />
-      {canRepeat && <Button theme={theme} compact title="Repeat reply" icon="RotateCcw" onPress={() => current.current?.repeat()} />}
-    </View>
-    {status ? <Text accessibilityLiveRegion="polite" style={kit.t.title}>{status}</Text>
-      : !words.trim() ? <Text style={kit.t.title}>Tap Paseo’s mic below, then the pencil to insert your words.</Text>
-      : words.length > 2000 ? <Text style={kit.t.body}>Shorten your draft to 2,000 characters or less.</Text>
-      : <CarButton kit={kit} label="Send and read reply" icon="ArrowUp" press={send} />}
-  </View>;
+  const exit = () => { current.current?.stop(); close(); };
+  return <Modal visible presentationStyle="fullScreen" onRequestClose={exit} supportedOrientations={["portrait", "landscape"]}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: colors.surface0 }}>
+      <View style={{ flex: 1, padding: 16 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <Icon name="Car" size={26} color={colors.foregroundMuted} />
+          <Text numberOfLines={1} style={{ flex: 1, color: colors.foreground, fontSize: 20, fontWeight: "600" }}>{title || "当前会话"}</Text>
+          <Pressable accessibilityRole="button" onPress={exit} style={{ padding: 14, borderRadius: 28, backgroundColor: colors.surface2 }}>
+            <Text style={{ color: colors.foreground, fontSize: 20 }}>退出</Text>
+          </Pressable>
+        </View>
+        <View style={{ flex: 1, flexDirection: wide ? "row" : "column", alignItems: "center", justifyContent: "space-evenly", gap: 12 }}>
+          <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 20, width: "100%" }}>
+            <Text accessibilityLiveRegion="polite" style={{ color: state.text ? colors.foregroundMuted : colors.foreground,
+              fontWeight: "600", fontSize: state.text ? 20 : 32, textAlign: "center" }}>{state.status}</Text>
+            {!!state.text && <Text numberOfLines={4} adjustsFontSizeToFit minimumFontScale={0.74}
+              style={{ color: colors.foreground, fontSize: 32, fontWeight: "600", textAlign: "center" }}>{state.text}</Text>}
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="点击说话" disabled={!state.ready} onPress={() => current.current?.press()}
+            style={({ pressed }) => ({ width: size, height: size, borderRadius: size / 2, alignItems: "center", justifyContent: "center",
+              opacity: pressed ? 0.72 : 1, backgroundColor: withAlpha(tint, 0.1), borderColor: withAlpha(tint, 0.28), borderWidth: 1 })}>
+            <View style={{ padding: size * (listening ? 0.04 + level * 0.07 : 0.06), backgroundColor: withAlpha(tint, 0.22), borderRadius: size }}>
+              <View style={{ width: size * 0.74, height: size * 0.74, borderRadius: size, backgroundColor: tint, alignItems: "center", justifyContent: "center" }}>
+                <Icon name={speaking ? "Volume2" : state.ready || listening ? "Mic" : "Ellipsis"} color={colors.accentForeground} size={size * 0.37} />
+              </View>
+            </View>
+          </Pressable>
+          <View style={{ flex: wide ? undefined : 0.55, justifyContent: "center" }}>
+            <Pressable accessibilityRole="button" accessibilityLabel="重播" disabled={!state.replay} onPress={() => current.current?.repeat()}
+              style={{ alignItems: "center", flexDirection: "row", gap: 8, padding: 18, borderRadius: 32, backgroundColor: colors.surface2, opacity: state.replay ? 1 : 0.42 }}>
+              <Icon name="RotateCcw" size={24} color={colors.foreground} />
+              <Text style={{ color: colors.foreground, fontSize: 21 }}>重播</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </SafeAreaView>
+  </Modal>;
 }
 
 function CarPopover({ agentId, close, layout, theme }: PluginComposerPillPopoverProps) {

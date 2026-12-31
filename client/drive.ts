@@ -1,3 +1,4 @@
+import { recordOnce } from "./native-microphone.ts";
 import { canRecord, microphone } from "./microphone.ts";
 import type { Drive } from "../shared/contract.ts";
 
@@ -21,16 +22,16 @@ type Browser = {
 };
 type Reply = { session: string; stt?: boolean; language?: string; selected?: string; speech: string; audio?: string; waiting: boolean; accepted?: boolean };
 type Rpc = (input: Drive) => Promise<Reply>;
-type DictatedDraft = {
-  words: string;
-  accepted(words: string): void;
+type Native = {
+  level(value: number): void;
   playAudio(source: { base64: string; mimeType: string }): Promise<void>;
 };
 export const browser = globalThis as Browser;
 export const supported = (stt: boolean) => !!((stt ? canRecord : browser.SpeechRecognition || browser.webkitSpeechRecognition)
   && browser.speechSynthesis && browser.SpeechSynthesisUtterance);
 
-export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show: (status: string, canRepeat?: boolean) => void, exit: (error?: string) => void, host = browser, draft?: DictatedDraft) {
+export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show: (status: string, canRepeat?: boolean, text?: string, ready?: boolean) => void, exit: (error?: string) => void, host = browser, native?: Native) {
+  let cancelRecording: (() => void) | undefined;
   let language = "en-US";
   let recorder: Awaited<ReturnType<typeof microphone>> | undefined;
   let generation = 0;
@@ -45,6 +46,8 @@ export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show
 
   function quiet() {
     generation++;
+    cancelRecording?.();
+    cancelRecording = undefined;
     recorder?.pause();
     clearTimeout(timer);
     const current = mic;
@@ -59,7 +62,7 @@ export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show
     recorder?.close();
     void awake?.then(lock => lock?.release()).catch(() => {});
     if (audio) audio.pause();
-    if (speaking && !draft) host.speechSynthesis!.cancel();
+    if (speaking && !native) host.speechSynthesis!.cancel();
     host.document?.removeEventListener("visibilitychange", hidden);
     if (session) void rpc({ action: "stop", session }).catch(() => {});
     exit(error);
@@ -117,17 +120,17 @@ export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show
 
   function speak(reply: Reply) {
     quiet();
-    show("Speaking");
     const id = ++playback;
-    if (draft) {
-      if (!reply.audio) return stop("Open the chat to check the result. Paseo returned no audio. Check its speech synthesis settings.");
+    if (native) {
+      if (!reply.audio) return ready("语音合成不可用");
       speaking = true;
-      void draft.playAudio({ base64: reply.audio, mimeType: "audio/mpeg" }).then(() => {
-        speaking = false;
-        if (!ended && id === playback) show("Playback finished", true);
-      }).catch(() => stop("Paseo couldn’t play the audio. Check the chat for the reply."));
+      show("正在朗读", false, reply.speech);
+      void native.playAudio({ base64: reply.audio, mimeType: "audio/mpeg" }).then(
+        () => ready(), () => ready("播放失败，可重播"),
+      );
       return;
     }
+    show("Speaking");
     let finished = false;
     function done() {
       if (ended || finished || id !== playback) return;
@@ -163,16 +166,15 @@ export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show
   async function send(words: string) {
     if (words.length > 2000) return speak({ session, speech: "Too long. Please say it in parts.", waiting: false });
     waiting = true;
-    show("Waiting for Paseo");
+    show(native ? "正在思考" : "Waiting for Paseo", false, native ? words : undefined);
     try {
       let reply = await rpc({ action: "say", session, words });
-      if (!ended && reply.accepted) draft?.accepted(words);
       while (!ended && reply.waiting) reply = await rpc({ action: "hear", session });
       if (ended) return;
       waiting = false;
       last = reply;
       speak(reply);
-    } catch { stop("Connection lost. Check Paseo to see whether your message arrived."); }
+    } catch { stop(native ? "连接中断，请回会话确认发送结果" : "Connection lost. Check Paseo to see whether your message arrived."); }
   }
 
   function repeat() {
@@ -187,7 +189,10 @@ export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show
     if (ended) return void rpc({ action: "stop", session }).catch(() => {});
     if (stt !== undefined && !!reply.stt !== stt) return stop("Speech settings changed. Reopen Settings and try again.");
     if (reply.selected !== selected) return stop("The selected chat changed. Choose a chat again.");
-    if (draft) return send(draft.words);
+    if (native) {
+      if (!reply.stt) return stop("请在 Paseo 中启用语音识别");
+      return ready();
+    }
     if (reply.stt) {
       try { recorder = await microphone(); }
       catch (error) {
@@ -200,8 +205,28 @@ export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show
     listen();
   }
   void start().catch(() => stop("Couldn’t start car mode. Check your connection to Paseo."));
-  function submit(words: string) {
-    if (draft && session && !ended && !speaking && !waiting && words.trim() && words.length <= 2000) void send(words);
+  function ready(status = "点击说话") {
+    speaking = waiting = false;
+    if (!ended) show(status, !!last?.audio, last?.speech, true);
   }
-  return { stop, repeat, submit };
+
+  function press() {
+    if (!native || !session || ended || speaking || waiting) return;
+    waiting = true;
+    show("准备录音");
+    cancelRecording = recordOnce(() => show("正在听"), native.level, async (audio, error) => {
+      cancelRecording = undefined;
+      if (!audio) return ready(error);
+      show("正在识别");
+      try {
+        const result = await rpc({ action: "recognize", session, audio });
+        if (ended) return;
+        const words = result.speech.trim();
+        if (!words) return ready("没听清，请再说一次");
+        if (words.length > 2000) return ready("内容太长，请分段说");
+        await send(words);
+      } catch { ready("识别失败，请重试"); }
+    });
+  }
+  return { stop, repeat, press };
 }

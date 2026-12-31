@@ -26,12 +26,14 @@ function clean(answer: string): { text: string; more: boolean; lost: boolean } {
   return { text: t, more, lost };
 }
 /** What is read out: it ends at a whole sentence. `cut`: something was left out, and that is how it goes on, not only links, code or a table. `whole`: nothing was left out. Of a link only its words are there, which is whole unless the address has a number of its own. */
-export function heard(answer: string): { text: string; more: boolean; cut: boolean; whole: boolean } {
+export function heard(answer: string, max = MAX_HEARD): { text: string; more: boolean; cut: boolean; whole: boolean } {
   let { text: t, more, lost } = clean(answer), cut = answer.length > MAX_READ;
-  if (t.length > MAX_HEARD) {
+  if (t.length > max) {
     more = cut = true;
-    const start = t.slice(0, MAX_HEARD), end = Math.max(...[". ", "! ", "? "].map(e => start.lastIndexOf(e)));
-    t = end > MAX_HEARD / 3 ? start.slice(0, end + 1) : `${start.slice(0, start.lastIndexOf(" ") > 0 ? start.lastIndexOf(" ") : start.length)}…`;
+    const start = t.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
+    const stops = max === MAX_HEARD ? [". ", "! ", "? "] : [". ", "! ", "? ", "。", "！", "？"];
+    const end = Math.max(...stops.map(e => start.lastIndexOf(e)));
+    t = end > (max === MAX_HEARD ? max / 3 : -1) ? start.slice(0, end + 1) : `${start.slice(0, start.lastIndexOf(" ") > 0 ? start.lastIndexOf(" ") : start.length)}…`;
   }
   return { text: t, more, cut, whole: !more && !lost };
 }

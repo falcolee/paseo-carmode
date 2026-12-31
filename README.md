@@ -1,6 +1,6 @@
 # paseo-carmode
 
-在 Paseo Web 的当前会话里点击 **Car mode**，就能用语音提问、收听回复和重播上一条回答。插件复用 Paseo 的语音设置。
+在 Paseo 的当前会话里点击 **Car mode**，就能用语音提问、收听回复和重播上一条回答。插件复用 Paseo 的语音设置。
 
 <p>
   <img src="docs/media/car-button.png" width="285" alt="会话输入框上方的 Car mode 按钮">
@@ -22,15 +22,15 @@ paseo plugin install "$PWD"
 
 ## iPhone、iPad 和 Android App
 
-1. 点击输入框上方的 **Car mode**。车载面板会留在当前会话中，等待你操作。
-2. 点 Paseo 自带的麦克风说话，结束后点铅笔图标，把转写结果插入输入框。原生发送箭头会直接发送，跳过车载朗读。
-3. 核对输入框中的文字，点大按钮 **Send and read reply**。插件发送当前草稿的全部文字，收到 AI 回复后自动朗读。Paseo 确认接收后，插件会清空内容仍与发送时一致的草稿。
-4. 点 **Repeat reply** 重播，或再次使用麦克风开始下一轮。点 **Exit car mode** 退出。
+1. 在当前会话点击 **Car mode** 进入深色全屏。点大麦克风，看到 **正在听** 后说一句话。
+2. 停顿约 0.8 秒后，插件关闭麦克风，按 Paseo 配置转写并自动发送到当前会话。每次录音限 20 秒，超时丢弃本次录音。
+3. 回复以大字显示并自动朗读。长回复只取开头约 100 字，尽量在句末停止，全文保留在会话里。
+4. 点 **重播** 再听一次，点麦克风开始下一轮。点 **退出** 或切到后台结束车载会话。已开始的朗读可能继续播完。
 
-Paseo 0.22.1 和 0.23.2 的插件接口支持读取草稿和播放音频。录音由 App 的麦克风按钮启动。下面是手机宽度下模拟的发送和重播界面。
+全屏界面参考 [car-assistant](https://github.com/logan-7743/car-assistant)。录音依赖 Paseo 内置的 ExpoTwoWayAudio 模块，属于实验功能。下面是 Paseo 中模拟原生麦克风的界面，iOS 真机兼容性待验证。如果显示“当前 Paseo 未提供原生录音模块”，说明这个客户端没有向插件提供所需的接口。
 
 <p>
-  <img src="docs/media/native-send.png" width="285" alt="车载面板的大号发送并朗读按钮">
+  <img src="docs/media/native-send.png" width="285" alt="全屏车载麦克风">
   <img src="docs/media/native-repeat.png" width="285" alt="回复播放后可重播或继续下一轮">
 </p>
 
@@ -51,12 +51,12 @@ Paseo 0.22.1 和 0.23.2 的插件接口支持读取草稿和播放音频。录�
 启动时，插件从 Paseo 服务端的 `$PASEO_HOME/config.json`（默认 `~/.paseo/config.json`）读取已启用的 OpenAI 兼容配置。密钥留在服务端。
 
 - 识别优先使用 `features.voiceMode.stt`，其次使用 `features.dictation.stt`。中文识别可将 `language` 设为 `zh`。
-- 合成使用 `features.voiceMode.tts`。合成或播放失败时，插件会尝试用浏览器朗读。
-- 缺少兼容配置时，相应功能依赖浏览器的语音支持。麦克风需要 HTTPS 或 localhost。
+- 合成使用 `features.voiceMode.tts`。App 合成失败时保留文字结果，Web 可尝试浏览器朗读。
+- App 需要启用兼容的语音识别服务。Web 支持浏览器语音识别，麦克风需要 HTTPS 或 localhost。
 
 使用独立的 fish-shim 时，在 Paseo 的识别和合成设置中填写同一个兼容服务地址，例如 `http://127.0.0.1:8900/v1`（与 Paseo 同机）。由 shim 选择豆包识别及 Fish Audio 或 Edge TTS 合成。远程服务请使用 HTTPS。
 
-启用服务端识别时，检测到的语音会先送去转写，再检查唤醒词，附近的人也能触发指令。回复内容会发给合成服务。语音授权开启后，语音指令可与键入的指令具有相同权限。
+App 会自动发送本次录音的转写结果，附近的人声也可能被识别。Web 使用服务端识别时，先转写，再检查唤醒词。回复内容会发给合成服务。语音授权开启后，语音指令可与键入的指令具有相同权限。
 
 ## 开发
 
