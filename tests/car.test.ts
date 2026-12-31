@@ -117,6 +117,22 @@ test("Paseo configuration supplies recognition and synthesis without sending cre
   assert.equal((await speechSettings(directory)).stt, undefined);
 });
 
+test("native dictation sends the confirmed draft once and replays without opening a web microphone", async () => {
+  const calls = [], played = [];
+  const car = drive(async input => {
+    calls.push(input);
+    return { selected: "a", session: "s", stt: true, waiting: input.action === "say", audio: "bXAz" };
+  }, "a", undefined, () => {}, assert.fail, {}, {
+    words: "查询进度", playAudio: async audio => { played.push(audio); },
+  });
+  await delay(0);
+  car.repeat();
+  await delay(0);
+  assert.deepEqual(played, Array(2).fill({ base64: "bXAz", mimeType: "audio/mpeg" }));
+  assert.equal(calls[1].words, "查询进度");
+  assert.deepEqual(calls.map(call => call.action), ["start", "say", "hear"]);
+});
+
 test("only addressed speech sends, playback closes the microphone, repeat stays local and stop ends listening", async () => {
   let mic, voice, ended = false;
   const calls = [];

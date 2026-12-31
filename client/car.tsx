@@ -1,13 +1,59 @@
 import { useEffect, useRef, useState } from "react";
-import { Pressable, Text, View } from "react-native";
-import { useAgent, useRpc, type PluginComposerPillItemProps, type PluginComposerPillPopoverProps } from "@getpaseo/plugin/client";
-import { ComposerPill, Icon } from "@getpaseo/plugin/client/ui";
+import { AppState, Platform, Pressable, Text, View } from "react-native";
+import { useAgent, useComposers, useRpc, type PluginClientContext, type PluginComposerPillItemProps, type PluginComposerPillPopoverProps } from "@getpaseo/plugin/client";
+import { ComposerPill, Icon, ScrollView } from "@getpaseo/plugin/client/ui";
 import { carRpc, type View as Settings } from "../shared/contract.ts";
 import { Card, Group, useKit, type Kit } from "./parts";
 import { drive, supported } from "./drive";
 
-export function CarPill({ openPopover }: PluginComposerPillItemProps) {
-  return <ComposerPill label="Car mode" icon="Car" onPress={() => openPopover(CarPopover)} />;
+const native = Platform.OS === "ios" || Platform.OS === "android";
+const nativeTip = "Use Paseo’s mic to dictate into the message box, then tap Car mode before sending. For hands-free listening, open Paseo over HTTPS in your browser.";
+export const carTip = native ? nativeTip : "Open a chat and tap Car mode above the message box.";
+
+export function CarPill({ openPopover, client }: PluginComposerPillItemProps & { client: PluginClientContext }) {
+  return <ComposerPill label="Car mode" icon="Car" onPress={() => openPopover(native
+    ? (props: PluginComposerPillPopoverProps) => <DraftPanel key={props.agentId} {...props} client={client} />
+    : CarPopover)} />;
+}
+
+// Native Paseo exposes its composer and audio playback to plugins, but owns the microphone.
+function DraftPanel({ client, agentId, close, layout, theme }: PluginComposerPillPopoverProps & { client: PluginClientContext }) {
+  const kit = useKit(theme, layout.compact);
+  const [composer] = useComposers({ agentId });
+  const words = composer?.prompt.trim() ?? "";
+  const rpc = useRpc(carRpc);
+  const current = useRef<ReturnType<typeof drive> | null>(null);
+  const [status, show] = useState("");
+  const [canRepeat, setRepeat] = useState(false);
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", state => {
+      if (state === "background") { current.current?.stop(); close(); }
+    });
+    return () => { subscription.remove(); current.current?.stop(); };
+  }, []);
+
+  function send() {
+    if (current.current || !words || words.length > 2000) return;
+    show("Starting");
+    current.current = drive(rpc, agentId, undefined, (text, replay = false) => {
+      show(text);
+      setRepeat(replay);
+    }, error => { if (error) show(error); }, undefined, {
+      words, playAudio: source => client.playAudio(source),
+    });
+  }
+  return <View style={{ padding: 16, gap: 12 }}>
+    {status ? <Text accessibilityLiveRegion="polite" style={kit.t.title}>{status}</Text>
+      : !words ? <Text style={kit.t.body}>{nativeTip}</Text>
+      : words.length > 2000 ? <Text style={kit.t.body}>Shorten your draft to 2,000 characters or less.</Text>
+      : <>
+        <Text style={kit.t.meta}>Send this text as a voice message to this chat. The draft stays in the message box.</Text>
+        <ScrollView style={{ maxHeight: 150 }}><Text style={kit.t.title}>{words}</Text></ScrollView>
+        <CarButton kit={kit} label="Send and read reply" icon="ArrowUp" press={send} />
+      </>}
+    {canRepeat && <CarButton kit={kit} label="Repeat reply" icon="RotateCcw" press={() => current.current?.repeat()} />}
+    <CarButton kit={kit} label="Close" icon="X" press={() => { current.current?.stop(); close(); }} secondary />
+  </View>;
 }
 
 function CarPopover({ agentId, close, layout, theme }: PluginComposerPillPopoverProps) {
@@ -84,6 +130,7 @@ export function CarMode({ kit, settings, active, setActive }: {
   useEffect(() => setActive(null), [chat?.id, chat?.there, stt]);
   return <Group kit={kit} title="Car mode"><Card kit={kit} testID="voice-car">
     {chat?.there && active === chat.id ? <Controls kit={kit} agentId={chat.id} title={chat.title} stt={stt} close={() => setActive(null)} />
+      : native ? <Text style={kit.t.meta}>{nativeTip}</Text>
       : !supported(stt) ? <Text style={kit.t.meta}>Open Paseo in a browser with speech recognition and spoken replies to use car mode.</Text>
       : !chat?.there ? <Text style={kit.t.meta}>Choose a chat under Who answers first.</Text>
       : <>

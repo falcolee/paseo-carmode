@@ -21,11 +21,15 @@ type Browser = {
 };
 type Reply = { session: string; stt?: boolean; language?: string; selected?: string; speech: string; audio?: string; waiting: boolean };
 type Rpc = (input: Drive) => Promise<Reply>;
+type DictatedDraft = {
+  words: string;
+  playAudio(source: { base64: string; mimeType: string }): Promise<void>;
+};
 export const browser = globalThis as Browser;
 export const supported = (stt: boolean) => !!((stt ? canRecord : browser.SpeechRecognition || browser.webkitSpeechRecognition)
   && browser.speechSynthesis && browser.SpeechSynthesisUtterance);
 
-export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show: (status: string, canRepeat?: boolean) => void, exit: (error?: string) => void, host = browser) {
+export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show: (status: string, canRepeat?: boolean) => void, exit: (error?: string) => void, host = browser, draft?: DictatedDraft) {
   let language = "en-US";
   let recorder: Awaited<ReturnType<typeof microphone>> | undefined;
   let generation = 0;
@@ -54,7 +58,7 @@ export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show
     recorder?.close();
     void awake?.then(lock => lock?.release()).catch(() => {});
     if (audio) audio.pause();
-    if (speaking) host.speechSynthesis!.cancel();
+    if (speaking && !draft) host.speechSynthesis!.cancel();
     host.document?.removeEventListener("visibilitychange", hidden);
     if (session) void rpc({ action: "stop", session }).catch(() => {});
     exit(error);
@@ -114,6 +118,15 @@ export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show
     quiet();
     show("Speaking");
     const id = ++playback;
+    if (draft) {
+      if (!reply.audio) return stop("Open the chat to check the result. Paseo returned no audio. Check its speech synthesis settings.");
+      speaking = true;
+      void draft.playAudio({ base64: reply.audio, mimeType: "audio/mpeg" }).then(() => {
+        speaking = false;
+        if (!ended && id === playback) show("Playback finished", true);
+      }).catch(() => stop("Paseo couldn’t play the audio. Check the chat for the reply."));
+      return;
+    }
     let finished = false;
     function done() {
       if (ended || finished || id !== playback) return;
@@ -161,7 +174,7 @@ export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show
   }
 
   function repeat() {
-    if (last && !waiting && !ended) speak(last);
+    if (last && !waiting && !ended && !speaking) speak(last);
   }
 
   host.document?.addEventListener("visibilitychange", hidden);
@@ -172,9 +185,14 @@ export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show
     if (ended) return void rpc({ action: "stop", session }).catch(() => {});
     if (stt !== undefined && !!reply.stt !== stt) return stop("Speech settings changed. Reopen Settings and try again.");
     if (reply.selected !== selected) return stop("The selected chat changed. Choose a chat again.");
+    if (draft) return send(draft.words);
     if (reply.stt) {
       try { recorder = await microphone(); }
-      catch { return stop("Couldn’t start the microphone. Check microphone access."); }
+      catch (error) {
+        if (!canRecord) return stop("Open Paseo over HTTPS in a browser with microphone support.");
+        if (error instanceof Error && error.name === "NotAllowedError") return stop("Allow microphone access for this site in your browser.");
+        return stop("Couldn’t open the microphone. Check the input device and close any other recording.");
+      }
       if (ended) return recorder.close();
     }
     listen();

@@ -4,7 +4,7 @@ import { useRpc, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { copyText, Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { actRpc, linkRpc, viewRpc, type Act, type View as Voice } from "../shared/contract.ts";
-import { CarMode } from "./car";
+import { CarMode, carTip } from "./car";
 import { Chats } from "./chats";
 import { Button, errorText } from "./kit";
 import { AddWindow } from "./add-window";
@@ -41,7 +41,7 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
     const { url } = await link({ to: x.to! }); if (!url) throw new Error("That link isn't there any more."); open(url); return read({});
   }, onSuccess: v => cache.setQueryData(KEY, v), onError: error => { toast.error(errorText(error)); void page.refetch(); } });
   const v = page.data;
-  if (v && "carOnly" in v) return <Card kit={kit}><Text style={kit.t.meta}>Open a chat and tap Car mode above the message box. Voice settings come from Paseo. Connecting other apps requires Paseo 0.23 or later.</Text></Card>;
+  if (v && "carOnly" in v) return <Card kit={kit}><Text style={kit.t.meta}>{carTip} Voice settings come from Paseo. Connecting other apps requires Paseo 0.23 or later.</Text></Card>;
   if (!v) return page.error ? <Card kit={kit}><Warning kit={kit} words={`Couldn't read these settings: ${errorText(page.error)}`} /><Button theme={theme} compact={kit.compact} title="Try again" loading={page.isFetching} onPress={() => void page.refetch()} /></Card> : <Busy kit={kit} words="Loading" />;
   const p: Page = { kit, v, doing: change.isPending ? change.variables.id : null, act: (a, id = a.do) => change.mutate({ act: a, id }), go: (to, id = to) => change.mutate({ to, id }), copied,
     copy: (text, say = "Copied") => void copyText(text).then(() => { setCopied(text); toast.show(say); }, error => { setCopied(null); toast.error(`Couldn't copy: ${errorText(error)}`); }) };
