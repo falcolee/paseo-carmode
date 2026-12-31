@@ -27,7 +27,7 @@ const drive = z.discriminatedUnion("action", [
 ]);
 export type Drive = z.infer<typeof drive>;
 export const carRpc = defineRpc({ name: "voice.car", input: drive, output: z.object({
-  session: z.string(), stt: z.boolean().optional(), language: z.string().optional(), selected: z.string().optional(), speech: z.string(), audio: z.string().optional(), waiting: z.boolean(),
+  session: z.string(), stt: z.boolean().optional(), language: z.string().optional(), selected: z.string().optional(), speech: z.string(), audio: z.string().optional(), waiting: z.boolean(), accepted: z.boolean().optional(),
 }) });
 export const chatsRpc = defineRpc({ name: "voice.chats", input: z.object({}), output: z.object({ chats: z.array(z.object({ id: z.string(), title: z.string(), project: z.string().nullable() })) }) });
 export const actInput = z.discriminatedUnion("do", [

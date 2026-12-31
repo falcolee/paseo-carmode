@@ -19,10 +19,11 @@ type Browser = {
   navigator?: { wakeLock?: { request(type: "screen"): Promise<{ release(): Promise<void> }> } };
   document?: { hidden: boolean; addEventListener(name: string, fn: () => void): void; removeEventListener(name: string, fn: () => void): void };
 };
-type Reply = { session: string; stt?: boolean; language?: string; selected?: string; speech: string; audio?: string; waiting: boolean };
+type Reply = { session: string; stt?: boolean; language?: string; selected?: string; speech: string; audio?: string; waiting: boolean; accepted?: boolean };
 type Rpc = (input: Drive) => Promise<Reply>;
 type DictatedDraft = {
   words: string;
+  accepted(words: string): void;
   playAudio(source: { base64: string; mimeType: string }): Promise<void>;
 };
 export const browser = globalThis as Browser;
@@ -165,6 +166,7 @@ export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show
     show("Waiting for Paseo");
     try {
       let reply = await rpc({ action: "say", session, words });
+      if (!ended && reply.accepted) draft?.accepted(words);
       while (!ended && reply.waiting) reply = await rpc({ action: "hear", session });
       if (ended) return;
       waiting = false;
@@ -198,5 +200,8 @@ export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show
     listen();
   }
   void start().catch(() => stop("Couldn’t start car mode. Check your connection to Paseo."));
-  return { stop, repeat };
+  function submit(words: string) {
+    if (draft && session && !ended && !speaking && !waiting && words.trim() && words.length <= 2000) void send(words);
+  }
+  return { stop, repeat, submit };
 }

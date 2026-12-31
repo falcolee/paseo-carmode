@@ -25,7 +25,7 @@ test("the composer starts in the open chat without changing the saved chat", asy
   const { session } = await start("other");
   await assert.rejects(service.drive({ action: "say", session: first.session, words: "Late" }));
   await service.drive({ action: "stop", session: first.session });
-  await service.drive({ action: "say", session, words: "Progress" });
+  assert.equal((await service.drive({ action: "say", session, words: "Progress" })).accepted, true);
   assert.deepEqual(x.sent.map(m => m.chat), ["other"]);
   const turn = x.begin("other", [x.sent[0].id]);
   await service.turnEnded("other", x.end("other", turn, "Done."), "completed");
@@ -117,13 +117,14 @@ test("Paseo configuration supplies recognition and synthesis without sending cre
   assert.equal((await speechSettings(directory)).stt, undefined);
 });
 
-test("native dictation sends the confirmed draft once and replays without opening a web microphone", async () => {
-  const calls = [], played = [];
+test("native dictation sends one draft per tap and acknowledges only accepted messages", async () => {
+  const calls = [], played = [], accepted = [];
   const car = drive(async input => {
     calls.push(input);
-    return { selected: "a", session: "s", stt: true, waiting: input.action === "say", audio: "bXAz" };
-  }, "a", undefined, () => {}, assert.fail, {}, {
-    words: "查询进度", playAudio: async audio => { played.push(audio); },
+    const ok = input.action === "say" && input.words === "查询进度";
+    return { selected: "a", session: "s", stt: true, accepted: ok, waiting: ok, audio: "bXAz" };
+  }, "a", undefined, () => {}, error => assert.equal(error, undefined), {}, {
+    words: "查询进度", accepted: words => accepted.push(words), playAudio: async audio => { played.push(audio); },
   });
   await delay(0);
   car.repeat();
@@ -131,6 +132,12 @@ test("native dictation sends the confirmed draft once and replays without openin
   assert.deepEqual(played, Array(2).fill({ base64: "bXAz", mimeType: "audio/mpeg" }));
   assert.equal(calls[1].words, "查询进度");
   assert.deepEqual(calls.map(call => call.action), ["start", "say", "hear"]);
+  car.submit("下一步");
+  car.submit("下一步");
+  await delay(0);
+  car.stop();
+  assert.deepEqual(accepted, ["查询进度"]);
+  assert.deepEqual(calls.map(call => call.action), ["start", "say", "hear", "say", "stop"]);
 });
 
 test("only addressed speech sends, playback closes the microphone, repeat stays local and stop ends listening", async () => {

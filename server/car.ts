@@ -65,7 +65,7 @@ export class Car {
       const site = this.speech?.tts;
       const audio = site && speech ? await this.request(signal => synthesize(site, speech, signal)).catch(() => undefined) : undefined;
       if (this.stopped) throw new Error("Car mode ended.");
-      return { session: this.session, speech, audio, waiting: this.waiting };
+      return { session: this.session, speech, audio, waiting: this.waiting, accepted: input.action === "say" && !reply.error };
     } finally {
       this.busy = false;
     }

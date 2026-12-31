@@ -22,13 +22,17 @@ paseo plugin install "$PWD"
 
 ## iPhone、iPad 和 Android App
 
-Paseo 0.22.1 和 0.23.2 的原生 App 可以自己录音，插件只能读取输入框的文字并播放音频。给 App 麦克风权限后，用下面的方式操作。
+1. 点击输入框上方的 **Car mode**。车载面板会留在当前会话中，等待你操作。
+2. 点 Paseo 自带的麦克风说话，结束后点铅笔图标，把转写结果插入输入框。原生发送箭头会直接发送，跳过车载朗读。
+3. 核对输入框中的文字，点大按钮 **Send and read reply**。插件发送当前草稿的全部文字，收到 AI 回复后自动朗读。Paseo 确认接收后，插件会清空内容仍与发送时一致的草稿。
+4. 点 **Repeat reply** 重播，或再次使用麦克风开始下一轮。点 **Exit car mode** 退出。
 
-1. 在会话输入框点 Paseo 自带的麦克风，说出问题，等转写文字出现在输入框里。先别点发送。
-2. 点 **Car mode**，核对草稿，再点 **Send and read reply**。插件只发送展示的文字，使用 Paseo 的语音合成服务朗读回复。
-3. 点 **Repeat reply** 可以重播。原草稿会留在输入框里，请在下一次听写前清空，避免重复发送。
+Paseo 0.22.1 和 0.23.2 的插件接口支持读取草稿和播放音频。录音由 App 的麦克风按钮启动。下面是手机宽度下模拟的发送和重播界面。
 
-要连续免提监听，请在浏览器通过 HTTPS 打开 Paseo Web，并允许该网站使用麦克风。
+<p>
+  <img src="docs/media/native-send.png" width="285" alt="车载面板的大号发送并朗读按钮">
+  <img src="docs/media/native-repeat.png" width="285" alt="回复播放后可重播或继续下一轮">
+</p>
 
 ## 浏览器免提操作
 
