@@ -96,13 +96,15 @@ export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show
     if (words && words !== text) void send(words);
   }
 
-  function listen() {
+  function listen(notice?: string) {
     if (ended || mic) return;
     if (host.document?.hidden) return stop();
     if (recorder) {
       const id = ++generation;
       recorder.listen(async audio => {
         recorder?.pause();
+        if (!audio) return listen("录音超时，请分段说");
+        if (!waiting) show("正在识别");
         try {
           const reply = await speechRequest({ action: "recognize", session, audio });
           if (id !== generation || ended) return;
@@ -111,7 +113,7 @@ export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show
           if (id === generation && !ended) listen();
         } catch { if (id === generation) stop("Paseo couldn’t transcribe the audio. Check speech settings."); }
       }, recordSeconds);
-      show(waiting ? "Waiting for Paseo" : "Listening", !!last && !waiting);
+      show(waiting ? "Waiting for Paseo" : (notice ?? "Listening"), !!last && !waiting);
       return;
     }
     try {
@@ -297,5 +299,11 @@ export function drive(rpc: Rpc, selected: string, stt: boolean | undefined, show
       } catch { ready("识别失败，请重试"); }
     }, recordSeconds);
   }
-  return { stop, repeat, press, interrupt };
+  function cancelRecording() {
+    if (!capture) return;
+    quiet();
+    ready();
+  }
+
+  return { stop, repeat, press, interrupt, cancelRecording };
 }

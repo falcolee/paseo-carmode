@@ -1,6 +1,6 @@
 {
   "name": "paseo-carmode",
-  "version": "0.1.0-beta.15",
+  "version": "0.1.0-beta.16",
   "description": "Hands-free voice control and spoken replies in the current Paseo chat.",
   "type": "module",
   "license": "MIT",

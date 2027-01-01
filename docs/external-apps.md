@@ -1,5 +1,7 @@
 # ChatGPT and Claude on Paseo 0.23 or later
 
+> This page documents the external-app flow for existing setups. The current Paseo Carmode settings screen has language, speech service timeouts and the recording limit. The setup and permission screens described here are from earlier builds.
+
 ## Ask, hear, decide
 
 

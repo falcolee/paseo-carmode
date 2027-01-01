@@ -8,9 +8,11 @@ import { useKit, type Kit } from "./parts";
 import { isLight, withAlpha } from "./theme";
 import { statusLabel, useDisplay } from "./language";
 import { drive } from "./drive";
+import { AUTO_SEND_SECONDS } from "./microphone";
 
 const native = Platform.OS === "ios" || Platform.OS === "android";
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+const pauseHint = (zh: boolean) => zh ? `停顿约 ${AUTO_SEND_SECONDS} 秒后自动发送` : `Sends after about ${AUTO_SEND_SECONDS}s of silence`;
 export function CarPill(props: PluginComposerPillItemProps) {
   const [active, setActive] = useState(false);
   const { zh } = useDisplay();
@@ -44,12 +46,14 @@ function Dashboard({ agentId, close, theme }: PluginComposerPillItemProps & { cl
     const timer = setInterval(() => setSeconds(n => n + 1), 1000);
     return () => clearInterval(timer);
   }, [listening]);
-  const action = speaking ? (zh ? "停止朗读" : "Stop reading") : listening ? (zh ? "结束并发送" : "Tap to send") : (zh ? "点击说话" : "Tap to speak");
+  const action = speaking ? (zh ? "停止朗读" : "Stop reading") : listening ? (zh ? "立即发送" : "Send now") : (zh ? "点击说话" : "Tap to speak");
   const status = statusLabel(state.status, zh);
   const idle = state.status === "点击说话";
   const retry = state.retry;
   const caption = idle ? (zh ? "准备就绪" : "Ready") : status;
-  const preview = state.text.length > 100 ? state.text.slice(0, 100).replace(/[\uD800-\uDBFF]$/, "").trimEnd() + "…" : state.text;
+  const preview = state.text;
+  const canPress = state.ready || listening || speaking;
+  const canCancelOrReplay = listening || state.replay;
   useEffect(() => {
     if (settings.status === "loading") return;
     type KeepAwake = { activate(tag: string): Promise<boolean>; deactivate(tag: string): Promise<boolean> };
@@ -94,27 +98,31 @@ function Dashboard({ agentId, close, theme }: PluginComposerPillItemProps & { cl
               <Text accessibilityLiveRegion="polite" style={{ flexShrink: 1, color: colors.foregroundMuted, fontWeight: "600",
                 fontSize: preview ? 19 : 24, textAlign: "center" }}>{caption}</Text>
             </View>
-            {listening && <Text style={{ color: colors.foreground, fontVariant: ["tabular-nums"], fontSize: 44, fontWeight: "600" }}>
-              {clock(seconds)}<Text style={{ fontSize: 22, color: colors.foregroundMuted }}> / {clock(limit)}</Text>
-            </Text>}
+            {listening && <View style={{ alignItems: "center", gap: 4 }}>
+              <Text style={{ color: colors.foreground, fontVariant: ["tabular-nums"], fontSize: 44, fontWeight: "600" }}>
+                {clock(Math.min(seconds, limit))}<Text style={{ fontSize: 22, color: colors.foregroundMuted }}> / {clock(limit)}</Text>
+              </Text>
+              <Text style={{ color: colors.foregroundMuted, fontSize: 15, textAlign: "center" }}>{pauseHint(zh)}</Text>
+            </View>}
             {!!preview && <Text numberOfLines={wide || height < 700 ? 3 : 4} ellipsizeMode="tail"
               style={{ color: colors.foreground, fontSize: wide ? 28 : 30, fontWeight: "600", textAlign: "center", maxWidth: 660 }}>{preview}</Text>}
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel={state.ready || listening || speaking ? action : status} disabled={!state.ready && !listening && !speaking} onPress={() => current.current?.press()}
+          <Pressable accessibilityRole="button" accessibilityLabel={canPress ? action : status} accessibilityState={{ disabled: !canPress }} disabled={!canPress} onPress={() => current.current?.press()}
             style={({ pressed }) => ({ width: size, height: size, borderRadius: size / 2, alignItems: "center", justifyContent: "center",
               opacity: pressed ? 0.72 : 1, backgroundColor: withAlpha(tint, 0.1), borderColor: withAlpha(tint, 0.28), borderWidth: 1 })}>
             <View style={{ padding: size * (listening ? 0.04 + level * 0.07 : 0.06), backgroundColor: withAlpha(tint, 0.22), borderRadius: size }}>
               <View style={{ width: size * 0.76, height: size * 0.76, gap: 10, borderRadius: size, backgroundColor: tint, alignItems: "center", justifyContent: "center" }}>
                 <Icon name={listening || speaking ? "Square" : state.ready ? "Mic" : "Ellipsis"} color={colors.accentForeground} size={size * 0.29} />
-                {(listening || speaking || state.ready) && <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: Math.min(23, size * 0.09), fontWeight: "700", color: colors.accentForeground }}>{action}</Text>}
+                {canPress && <Text numberOfLines={2} adjustsFontSizeToFit style={{ maxWidth: "85%", textAlign: "center", fontSize: Math.min(23, size * 0.09), fontWeight: "700", color: colors.accentForeground }}>{action}</Text>}
               </View>
             </View>
           </Pressable>
           <View style={{ flex: wide ? undefined : 0.55, justifyContent: "center" }}>
-            <Pressable accessibilityRole="button" disabled={!state.replay} onPress={() => current.current?.repeat()}
-              style={{ alignItems: "center", flexDirection: "row", gap: 8, padding: 16, borderRadius: 32, backgroundColor: colors.surface2, opacity: state.replay ? 1 : 0.42 }}>
-              <Icon name="RotateCcw" size={24} color={colors.foreground} />
-              <Text style={{ color: colors.foreground, fontSize: 20 }}>{retry ? (zh ? "重试朗读" : "Retry audio") : (zh ? "重播" : "Replay")}</Text>
+            <Pressable accessibilityRole="button" accessibilityState={{ disabled: !canCancelOrReplay }} disabled={!canCancelOrReplay}
+              onPress={() => listening ? current.current?.cancelRecording() : current.current?.repeat()}
+              style={{ alignItems: "center", flexDirection: "row", gap: 8, padding: 16, borderRadius: 32, backgroundColor: colors.surface2, opacity: canCancelOrReplay ? 1 : 0.42 }}>
+              <Icon name={listening ? "X" : "RotateCcw"} size={24} color={colors.foreground} />
+              <Text style={{ color: colors.foreground, fontSize: 20 }}>{listening ? (zh ? "取消录音" : "Cancel recording") : retry ? (zh ? "重试朗读" : "Retry audio") : (zh ? "重播" : "Replay")}</Text>
             </Pressable>
           </View>
         </View>
@@ -127,7 +135,7 @@ function CarPopover({ agentId, close, layout, theme }: PluginComposerPillPopover
   const kit = useKit(theme, layout.compact);
   const title = useAgent(agentId, agent => agent.title);
   return <View testID="voice-car-chat" style={{ padding: 16, gap: 12, width: layout.compact ? "100%" : 320 }}>
-    <Controls key={agentId} kit={kit} agentId={agentId} title={title || "This chat"} close={close} />
+    <Controls key={agentId} kit={kit} agentId={agentId} title={title} close={close} />
   </View>;
 }
 
@@ -139,11 +147,11 @@ function instructions(zh: boolean, language?: string) {
 }
 
 function Controls({ kit, agentId, title, close }: {
-  kit: Kit; agentId: string; title: string; close: () => void;
+  kit: Kit; agentId: string; title?: string | null; close: () => void;
 }) {
   const { settings, zh } = useDisplay();
   const colors = kit.theme.colors;
-  const [language, setLanguage] = useState<string>();
+  const [speech, setSpeech] = useState<{ language?: string; stt?: boolean }>();
   const [canRepeat, setRepeat] = useState(false);
   const [status, show] = useState("Starting"), [error, report] = useState("");
   const rpc = useRpc(carRpc), current = useRef<ReturnType<typeof drive> | null>(null);
@@ -153,7 +161,7 @@ function Controls({ kit, agentId, title, close }: {
     let mounted = true;
     current.current = drive(async input => {
       const reply = await rpc(input);
-      if (mounted && input.action === "start") setLanguage(reply.language);
+      if (mounted && input.action === "start") setSpeech({ language: reply.language, stt: reply.stt });
       return reply;
     }, agentId, undefined, (text, replay = false) => {
       show(text);
@@ -171,14 +179,15 @@ function Controls({ kit, agentId, title, close }: {
   </>;
   return <>
     <View style={{ alignItems: "center", gap: 10, paddingVertical: 16 }}>
-      <Text numberOfLines={1} style={kit.t.meta}>{title}</Text>
+      <Text numberOfLines={1} style={kit.t.meta}>{title || (zh ? "当前会话" : "Current chat")}</Text>
       <Icon name={status === "Speaking" ? "Volume2" : "Mic"} size={48} color={colors.foreground} />
       <Text accessibilityLiveRegion="polite" style={{ color: colors.foreground, fontSize: 28, fontWeight: "700", textAlign: "center" }}>{statusLabel(status, zh)}</Text>
     </View>
     {status === "Speaking" && <CarButton kit={kit} label={zh ? "停止朗读" : "Stop reading"} icon="Square" press={() => current.current?.interrupt()} />}
-    <CarButton kit={kit} label={zh ? "退出车载模式" : "Stop car mode"} icon="Square" press={() => current.current?.stop()} />
+    <CarButton kit={kit} label={zh ? "退出车载模式" : "Stop car mode"} icon="X" press={() => current.current?.stop()} />
     {canRepeat && <CarButton kit={kit} label={zh ? "重播" : "Repeat reply"} icon="RotateCcw" press={() => current.current?.repeat()} secondary />}
-    {language && <Text style={{ color: colors.foreground, fontSize: 18 }}>{instructions(zh, language)}</Text>}
+    {speech && <Text style={{ color: colors.foreground, fontSize: 18 }}>{instructions(zh, speech.language)}</Text>}
+    {speech?.stt && <Text style={kit.t.meta}>{pauseHint(zh)}</Text>}
   </>;
 }
 

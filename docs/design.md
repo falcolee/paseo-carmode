@@ -1,14 +1,14 @@
-> The Settings page shows only the display language, the speech timeouts and the longest recording. The switches and choices described below still hold on the server for setups that already made them.
+> The Settings page shows only the display language, speech service timeouts and the recording limit. The external-app settings described below are available to the server for existing setups.
 
 # Car mode
 
 The composer pill passes the open chat ID to `voice.car` at startup. The server validates the chat and returns a session ID. Later requests use that session. Starting another session invalidates the previous one. The chat chosen in Settings belongs to the external apps.
 
-The mobile dashboard opens a full-screen modal. The microphone button starts one capture through Paseo's ExpoTwoWayAudio module. Tapping the stop button or pausing ends recording before transcription. Leaving the dashboard during capture discards the recording. The transcript goes to the open chat automatically. The dashboard previews up to four lines. The daemon keeps the full spoken text for the current reply in memory and synthesizes it in parts. Audio requests reference the session, reply and part index. The client preloads one part and caches played clips for replay. It retries transient synthesis failures once. Manual retry resumes at the failed part.
+The mobile dashboard opens a full-screen modal. The microphone button starts one capture through Paseo's ExpoTwoWayAudio module. Tapping **Send now** or pausing for about 1.5 seconds ends recording and starts transcription. **Cancel recording**, leaving the dashboard or reaching the recording limit discards the clip. The transcript goes to the open chat automatically. The dashboard previews up to four lines. The daemon keeps the full spoken text for the current reply in memory and synthesizes it in parts. Audio requests reference the session, reply and part index. The client preloads one part and caches played clips for replay. It retries transient synthesis failures once. Manual retry resumes at the failed part.
 
 The client owns an ExpoAudio player so it can stop a clip immediately. Like Paseo, it uses a temporary MP3 in the device cache and deletes it when the player closes. Display language is a device setting and defaults to English. Backgrounding or leaving closes the microphone and ends the session.
 
-The browser segments microphone input into mono WAV clips. The daemon reads Paseo's speech configuration and sends each clip for transcription. The browser checks the wake phrase, sends the addressed request and pauses listening during playback. It can replay the last reply locally.
+With Paseo speech recognition enabled, the browser segments microphone input into mono WAV clips after about 1.5 seconds of silence. It discards a clip that reaches the recording limit and listens for a new one after the speaker pauses. The daemon reads Paseo's speech configuration and sends each clip for transcription. Without Paseo speech recognition, the browser uses its own speech recognizer and its end-of-speech timing. The browser checks the wake phrase, sends the addressed request and pauses listening during playback. It can replay the last reply locally.
 
 On Paseo 0.22.1 only car mode and a read-only view are registered. On 0.23 and later the daemon also checks caller metadata for Settings and car mode. The spoken-message prefix is retained for existing chat history and integrations.
 
@@ -24,6 +24,8 @@ Decisions are made only in the plugin, on the person's computer. The app gets tw
 
 ## What the agent gets
 `shared/spoken.ts` puts our own lines first, so no message begins with "/". They say who wrote it, through which app, that it may be misheard, how it counts (next part), and how to answer something that is heard. The words stand in quotes after that. Every quote mark, "<" and "[" in them is replaced, and invisible characters and line breaks are gone, so words can't end the quote or look like a line of Paseo's.
+
+Ordinary voice messages start with `Paseo Carmode, a plugin`. When spoken words count like typed words, the header keeps the `Paseo by voice, a plugin` prefix that Follow-up uses to call `voice.vouch`. The header also names Paseo Carmode. The chat reads messages with either prefix.
 
 **The quotes matter to others.** Follow-up reads no order out of a quote, so by its text alone a spoken "merge" allows nothing there. What makes it count is `voice.vouch`, below. Whoever changes the frame has to try that again.
 

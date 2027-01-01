@@ -3,7 +3,7 @@
 ChatGPT and Claude sign in with OAuth. The base is God Mode's `server/gateway/oauth.ts` (849401b, MIT, Roman Yarmolenko). All of it runs on the person's computer; the relay only carries it.
 
 ## Kept
-Only the two apps' exact return addresses; PKCE with S256; a page answers only the browser that opened it; the link from Settings works once and for ten minutes; a grant is good once and for five minutes; access lasts an hour, a renewal 30 days; only hashes are kept, in a file only the person can read.
+Only the two apps' exact return addresses; PKCE with S256; a page answers only the browser that opened it; the link from Settings works once and for ten minutes; a grant is good once and for five minutes; access lasts an hour, a renewal 30 days. The plugin keeps only token hashes. On POSIX systems the files are created with owner-only permissions. On Windows they inherit access rules from the plugin's data directory.
 
 ## Changed
 - **Allow isn't enough.** A new connection reaches nothing until it says the six digits that Settings shows: five tries, ten minutes, then it is deleted. It proves whose app it is, which no page in a browser can. The one that says them ends Connect, and the others that wait are dropped.

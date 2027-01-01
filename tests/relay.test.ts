@@ -90,4 +90,7 @@ test("back out: no other cookie, and a browser is sent nowhere but to ChatGPT an
 test("a place is an address, or of IPv6 one customer's network", () => {
   assert.equal(placeOf("192.0.2.7"), "192.0.2.7"); assert.equal(placeOf("2001:db8:1:2:3:4:5:6"), "2001:db8:1:2"); assert.equal(placeOf("2001:db8:1:2::9"), "2001:db8:1:2"); assert.equal(placeOf("2001:0db8::1"), "2001:db8:0:0"); assert.equal(placeOf(null), "?");
 });
-test("the relay in the plugin is the one in this repository", async () => { assert.equal(await readFile(new URL("../server/relay/code.ts", import.meta.url), "utf8"), await relayCode(), "run: npm run relay"); });
+test("the relay in the plugin is the one in this repository", async () => {
+  const onDisk = await readFile(new URL("../server/relay/code.ts", import.meta.url), "utf8");
+  assert.equal(onDisk.replaceAll("\r\n", "\n"), await relayCode(), "run: npm run relay");
+});

@@ -1,4 +1,5 @@
 export const RATE = 16000, BLOCK = 1024;
+export const AUTO_SEND_SECONDS = 1.5;
 type Stream = { getTracks(): { stop(): void }[] };
 type Processor = {
   onaudioprocess: (event: { inputBuffer: { getChannelData(channel: number): Float32Array } }) => void;
@@ -50,9 +51,9 @@ function wav(samples: Int16Array): string {
 }
 
 // Web keeps a short pre-roll. A tapped recording keeps quiet speech too, for manual submission.
-export function segment(ready: (audio: string) => void, tapped = false, maxSeconds = 20) {
+export function segment(ready: (audio?: string) => void, tapped: boolean, maxSeconds: number) {
   const limit = RATE * maxSeconds;
-  const samples = new Int16Array(limit + BLOCK);
+  const samples = new Int16Array(limit);
   let length = 0, voiced = 0, silence = 0, noise = 0.004;
   let floor = 1, blocks = 0;
   function process(block: Float32Array) {
@@ -73,11 +74,15 @@ export function segment(ready: (audio: string) => void, tapped = false, maxSecon
       noise = noise * 0.9 + rms * 0.1;
       silence += block.length;
     }
-    if (length < limit) {
-      for (const sample of block) samples[length++] = Math.max(-32768, Math.min(32767, sample * 32768));
+    for (let i = 0; i < block.length && length < limit; i++) {
+      samples[length++] = Math.max(-32768, Math.min(32767, block[i] * 32768));
     }
-    if (voiced && silence > RATE * 0.75) {
-      if (voiced > RATE * 0.2) ready(wav(samples.subarray(0, length)));
+    if (tapped && length === limit) {
+      ready();
+    } else if (voiced && silence >= RATE * AUTO_SEND_SECONDS) {
+      // Web waits out an overlong utterance so its tail cannot start another clip.
+      if (length === limit) ready();
+      else if (voiced > RATE * 0.2) ready(wav(samples.subarray(0, length)));
       if (!tapped) length = 0;
       voiced = silence = 0;
     } else if (!tapped && !voiced && length > RATE / 4) {
@@ -112,7 +117,7 @@ export async function microphone() {
     let process: ((block: Float32Array) => void) | undefined;
     node.onaudioprocess = event => process?.(event.inputBuffer.getChannelData(0));
     return {
-      listen(ready: (audio: string) => void, maxSeconds?: number) { process = segment(ready, false, maxSeconds); },
+      listen(ready: (audio?: string) => void, maxSeconds: number) { process = segment(ready, false, maxSeconds); },
       pause() { process = undefined; },
       close() { process = undefined; node.disconnect(); source.disconnect(); close(); },
     };

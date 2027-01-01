@@ -85,12 +85,14 @@ test("Paseo configuration supplies recognition and synthesis without sending cre
     return new Response("mp3", { headers: { "Content-Type": "audio/mpeg" } });
   });
   let audio;
-  const process = segment(data => { audio = data; });
+  const process = segment(data => { audio = data; }, false, 60);
   const silence = new Float32Array(1024);
   for (let i = 0; i < 20; i++) process(silence);
   assert.equal(audio, undefined);
   for (let i = 0; i < 10; i++) process(new Float32Array(1024).fill(0.2));
-  for (let i = 0; i < 12; i++) process(silence);
+  for (let i = 0; i < 23; i++) process(silence);
+  assert.equal(audio, undefined);
+  process(silence);
   const recognized = await service.drive({ action: "recognize", session, audio });
   assert.equal(recognized.speech, "你好助手，查询进度。");
   assert.equal(x.sent.length, 0);
@@ -185,16 +187,21 @@ test("native taps capture one clip each, release before recognition and replay l
     car.press();
     car.press();
     await delay(0);
-    const samples = new Int16Array(24576);
-    samples.fill(8192, 0, 8192);
-    const bytes = new Uint8Array(samples.buffer);
+    const loud = new Int16Array(8192).fill(8192);
+    const bytes = new Uint8Array(loud.buffer);
     const emit = listeners.get("onMicrophoneData");
     emit({ data: bytes.subarray(0, 640) });
     emit({ data: bytes.subarray(640) });
+    emit({ data: new Uint8Array(18 * BLOCK * 2) });
+    assert.equal(recording, true);
+    assert.equal(calls.filter(call => call.action === "recognize").length, i);
     emit({ data: bytes });
+    emit({ data: new Uint8Array(24 * BLOCK * 2) });
     await delay(0);
     assert.equal(listeners.size, 0);
     assert.equal(releases, i + 1);
+    const wav = Buffer.from(calls[1 + i * 3].audio, "base64").subarray(44);
+    assert.deepEqual(wav.subarray((loud.length + 18 * BLOCK) * 2, (2 * loud.length + 18 * BLOCK) * 2), Buffer.from(loud.buffer));
   }
   car.repeat();
   await delay(0);
@@ -233,9 +240,18 @@ test("native taps capture one clip each, release before recognition and replay l
   }
   car.press();
   await delay(0);
+  const cancelled = listeners.get("onMicrophoneData");
+  cancelled({ data: new Uint8Array(new Int16Array(8192).fill(8192).buffer) });
+  car.cancelRecording();
+  cancelled({ data: new Uint8Array(24 * BLOCK * 2) });
+  assert.equal(recording, false);
+  assert.equal(listeners.size, 0);
+
+  car.press();
+  await delay(0);
   car.stop();
   assert.equal(recording, false);
-  assert.equal(releases, 6);
+  assert.equal(releases, 7);
   assert.deepEqual(calls.map(call => call.action), ["start", "recognize", "say", "hear", "recognize", "say", "hear", "recognize", "say", "hear", "stop"]);
 });
 
@@ -304,7 +320,7 @@ test("only addressed speech sends, playback closes the microphone, repeat stays 
 });
 
 test("car mode uses Chinese Paseo recognition, pauses for playback and releases the microphone", async t => {
-  const calls = [];
+  const calls = [], statuses = [];
   let processor, player, stopped = false;
   class Context {
     sampleRate = 16000;
@@ -334,14 +350,20 @@ test("car mode uses Chinese Paseo recognition, pauses for playback and releases 
     calls.push(input);
     if (input.action === "recognize") return { speech: transcripts.shift() };
     return { selected: "a", session: "s", stt: true, language: "zh", speech: "完成了。", audio: "bXAz", waiting: false };
-  }, "a", true, () => {}, () => {}, { Audio });
+  }, "a", true, status => { statuses.push(status); }, () => {}, { Audio }, undefined, undefined, 5);
   t.after(() => car.stop());
   await delay(0);
+  const emit = (level: number) => {
+    const samples = new Float32Array(BLOCK).fill(level);
+    processor.onaudioprocess({ inputBuffer: { getChannelData: () => samples } });
+  };
+  for (let i = 0; i < 90; i++) emit(i % 20 === 19 ? 0.01 : 0.2);
+  for (let i = 0; i < 24; i++) emit(0);
+  assert.deepEqual(calls.map(c => c.action), ["start"]);
+  assert.equal(statuses.at(-1), "录音超时，请分段说");
+
   async function utterance() {
-    for (let i = 0; i < 24; i++) {
-      const samples = new Float32Array(1024).fill(i < 10 ? 0.2 : 0);
-      processor.onaudioprocess({ inputBuffer: { getChannelData: () => samples } });
-    }
+    for (let i = 0; i < 34; i++) emit(i < 10 ? 0.2 : 0);
     await delay(0);
   }
   await utterance();
@@ -399,23 +421,23 @@ test("a slow speech request is picked up in short polls, and the set timeout end
   assert.equal(aborted, true);
 });
 
-test("a recording can run past 20 seconds up to the set limit", () => {
+test("native recording preserves longer clips and discards audio at the set limit", () => {
   assert.equal(recordingSeconds.parse(undefined), 60);
   assert.equal(recordingSeconds.safeParse(4).success, false);
   assert.equal(recordingSeconds.safeParse(121).success, false);
   const samples = (audio: string) => Buffer.from(audio, "base64").length - 44 >> 1;
-  const speak = (maxSeconds?: number) => {
-    let audio = "";
-    const process = segment(data => { audio = data; }, true, maxSeconds);
+  const speak = (maxSeconds: number) => {
+    const clips = [];
+    const process = segment(data => { clips.push(data); }, true, maxSeconds);
     // A steady tone would be learned as road noise, so the voice dips now and then like a real one.
     const loud = new Float32Array(BLOCK).fill(0.4), dip = new Float32Array(BLOCK).fill(0.01), quiet = new Float32Array(BLOCK);
-    for (let i = 0; i < Math.ceil(RATE * 25 / BLOCK); i++) process(i % 20 === 19 ? dip : loud);
-    for (let i = 0; i < 20 && !audio; i++) process(quiet);
-    return audio;
+    for (let i = 0; i < Math.ceil(RATE * 25 / BLOCK) && !clips.length; i++) process(i % 20 === 19 ? dip : loud);
+    for (let i = 0; i < 24 && !clips.length; i++) process(quiet);
+    assert.equal(clips.length, 1);
+    return clips[0];
   };
   const long = samples(speak(30)) / RATE;
-  assert.ok(long > 25 && long < 26, `sent ${long} seconds`);
-  const capped = samples(speak()) / RATE;
-  assert.ok(capped >= 20 && capped < 20.1, `sent ${capped} seconds`);
-  assert.ok(speak(5).length < speak(30).length);
+  assert.ok(long > 26.5 && long < 26.7, `sent ${long} seconds`);
+  assert.equal(speak(20), undefined);
+  assert.equal(speak(5), undefined);
 });

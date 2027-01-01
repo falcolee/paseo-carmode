@@ -11,12 +11,22 @@ import { until } from "./until.ts";
 
 /** Cloudflare's own engine on this computer, with the relay's real files. It reaches nothing outside. */
 const require = createRequire(import.meta.url);
-const BINARY = join(dirname(createRequire(require.resolve("workerd")).resolve(`@cloudflare/workerd-${platform()}-${arch() === "x64" ? "64" : arch()}/package.json`)), "bin", platform() === "win32" ? "workerd.exe" : "workerd");
+const windows = platform() === "win32";
+const workerdPackage = `@cloudflare/workerd-${windows ? "windows" : platform()}-${arch() === "x64" ? "64" : arch()}`;
+const BINARY = (() => {
+  try {
+    const manifest = createRequire(require.resolve("workerd")).resolve(`${workerdPackage}/package.json`);
+    return join(dirname(manifest), "bin", windows ? "workerd.exe" : "workerd");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "MODULE_NOT_FOUND") throw error;
+    return null;
+  }
+})();
 const text = (s: string) => JSON.stringify(s);
 
 /** Why this computer can't run the relay's engine, or null when it can: it needs a newer macOS than it may find. */
 export const workerdProblem: string | null = (() => {
-  if (!existsSync(BINARY)) return "workerd isn't installed: npm install";
+  if (!BINARY || !existsSync(BINARY)) return "workerd isn't installed for this platform";
   const run = spawnSync(BINARY, ["--version"], { encoding: "utf8" }), said = `${run.stderr ?? ""}${run.stdout ?? ""}`, older = /built for macOS ([\d.]+) which is newer than running OS/.exec(said);
   if (run.status === 0) return null;
   return older ? `workerd needs macOS ${older[1]} or newer` : said.trim().split("\n")[0] || `workerd exited with ${run.status}`;
@@ -25,6 +35,7 @@ export const workerdProblem: string | null = (() => {
 async function freePort() { const s = createServer(); await new Promise<void>(r => s.listen(0, "127.0.0.1", r)); const { port } = s.address() as AddressInfo; await new Promise(r => s.close(r)); return port; }
 
 export async function workerd(o: { env: Record<string, string>; /** The files as they were uploaded. */ modules?: { name: string; text: string }[]; /** Around the relay's object: a clock that runs ahead. */ entry?: string }) {
+  if (!BINARY || !existsSync(BINARY)) throw new Error("workerd isn't installed for this platform");
   const folder = await mkdtemp(join(tmpdir(), "voice-workerd-")), port = await freePort(), output: string[] = [];
   const entry = o.entry ? [{ name: "test-entry.js", text: o.entry }] : [];
   await mkdir(join(folder, "data"));
@@ -61,7 +72,6 @@ const config :Workerd.Config = (
     async replace(modules: { name: string; text: string }[], env: Record<string, string>) { await w.kill(); await write(modules, env); await w.start(); },
     async end() { await w.kill(); await rm(folder, { recursive: true, force: true }); },
   };
-  if (!existsSync(BINARY)) throw new Error("workerd isn't installed: npm install");
   await w.start();
   return w;
 }

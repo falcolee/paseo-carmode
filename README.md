@@ -10,7 +10,7 @@
 paseo plugin install git:falcolee/paseo-carmode
 ```
 
-也可以固定某个版本或改用本地目录：
+也可以固定到已发布的 Git 标签（下方为示例），或从本地目录安装：
 
 ```sh
 paseo plugin install git:falcolee/paseo-carmode --ref v0.1.0-beta.15
@@ -20,14 +20,14 @@ git clone https://github.com/falcolee/paseo-carmode.git && paseo plugin install 
 更新已安装的插件：`paseo plugin update paseo-carmode`，之后用 `paseo plugin reload paseo-carmode` 重载。
 
 - **Paseo 0.22.1** 支持从会话进入车载模式。插件会将语音消息标记为需要确认。
-- **Paseo 0.23 及以上** 的 **Settings → Paseo Carmode** 可切换车载界面语言，并调整语音识别与朗读的网络超时（默认 110 秒和 45 秒，5 到 300 秒）与每次录音最长秒数（默认 60 秒，5 到 120 秒）。改动在下次进入车载模式时生效。
+- **Paseo 0.23 及以上** 的 **Settings → Paseo Carmode** 可切换车载界面语言，并调整语音服务超时（识别默认 110 秒，每段合成默认 45 秒，均可设为 5 到 300 秒）和录音上限（默认 60 秒，可设为 5 到 120 秒）。改动在下次进入车载模式时生效。
 
 ## iPhone、iPad 和 Android App
 
-车载界面默认使用英文。在 **Settings → paseo-carmode → Car mode language** 选择 **中文**。语音识别语言和朗读音色由 Paseo 的语音服务设置决定。
+车载界面默认使用英文。在 **Settings → Paseo Carmode → Car mode language** 选择 **中文**。语音识别语言和朗读音色由 Paseo 的语音服务设置决定。
 
 1. 打开当前会话的 **Car mode / 车载模式**，点 **Tap to speak / 点击说话**。
-2. 说完点红色方块 **Tap to send / 结束并发送**，或停顿约 0.8 秒。录音默认最长 60 秒，可在设置中改为 5 到 120 秒；超时或点退出会丢弃当前录音。
+2. 说完停顿约 **1.5 秒**，或点红色方块 **Send now / 立即发送**。录音中可点 **Cancel recording / 取消录音** 丢弃这段并继续留在车载界面。达到录音上限或退出时，当前录音也会丢弃。
 3. 屏幕预览最多四行，完整的回复正文按顺序朗读。代码块、表格和链接地址会被过滤。
 4. 点 **Stop reading / 停止朗读** 即可中断并开始下一轮。点 **Replay / 重播** 从头收听。退出或切到后台会停止朗读并关闭麦克风。
 
@@ -42,7 +42,7 @@ git clone https://github.com/falcolee/paseo-carmode.git && paseo plugin install 
 
 ## 浏览器免提操作
 
-停车时打开会话，点击输入框上方的 **Car mode**，允许麦克风访问。看到 **Listening** 后，在一句话里说出唤醒词和问题。请保持页面在前台，每次发言不超过设置的最长录音时间（默认 60 秒）。
+停车时打开会话，点击输入框上方的 **Car mode**，允许麦克风访问。看到 **Listening** 后，在同一段话里说出唤醒词和问题。请保持页面在前台。
 
 | 操作 | 中文 | English |
 | --- | --- | --- |
@@ -50,7 +50,9 @@ git clone https://github.com/falcolee/paseo-carmode.git && paseo plugin install 
 | 重播上一条回复 | 重复回答 | Repeat reply |
 | 退出 | 退出车载模式 | Stop car mode |
 
-播放回复时暂停监听，播完自动恢复。播放中可点击 **Stop car mode**。关闭面板或切到后台会结束监听，已经提交的任务仍会运行。
+使用 Paseo 的语音识别服务时，停顿约 **1.5 秒**后开始转写，再检查唤醒词。达到录音上限的片段会丢弃，下一段仍可继续说。使用浏览器自带的语音识别时，何时结束一句由浏览器决定。
+
+播放回复时暂停监听，播完自动恢复。点 **Stop reading / 停止朗读** 可提前恢复监听。关闭面板、点 **Stop car mode / 退出车载模式** 或切到后台会结束监听，已经提交的任务仍会运行。
 
 ## 语音服务
 
@@ -65,6 +67,8 @@ git clone https://github.com/falcolee/paseo-carmode.git && paseo plugin install 
 App 会自动发送本次录音的转写结果，附近的人声也可能被识别。Web 使用服务端识别时，先转写，再检查唤醒词。回复内容会发给合成服务。此前已开启语音确认的用户，语音指令仍可与键入的指令具有相同权限。
 
 ## 开发
+
+使用 Node.js 24 和 npm 11.10 或更高版本。中继测试使用本机的 workerd 和模拟服务。
 
 ```sh
 npm ci

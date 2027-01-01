@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test as nodeTest, type TestContext } from "node:test";
@@ -265,7 +265,13 @@ test("spoken words count like typed ones only once a person said so, and only wh
   // The app is told that words can lead to something final, as long as they can.
   const hints = async () => (({ destructiveHint, openWorldHint }) => [destructiveHint, openWorldHint])((await first.rpc("tools/list")).body.result.tools.find((t: { name: string }) => t.name === "tell_paseo").annotations); assert.deepEqual(await hints(), [true, true]);
   // What a full disk can't keep is said: it would be on again after a restart.
-  const full = async (a: Act) => { await chmod(folder, 0o500); try { await assert.rejects(s.act(a), /couldn't be saved/); } finally { await chmod(folder, 0o700); } };
+  const full = async (a: Act) => {
+    const backup = file + ".previous";
+    await rename(file, backup);
+    await mkdir(file);
+    try { await assert.rejects(s.act(a), /couldn't be saved/); }
+    finally { await rmdir(file); await rename(backup, file); }
+  };
   await full({ do: "counts", on: false }); assert.equal((await s.view()).counts, false); assert.deepEqual(await hints(), [false, false]); await s.act({ do: "counts", on: false });
   await full({ do: "counts", on: true }); assert.equal((await s.view()).counts, false, "and on isn't on before it is saved"); assert.match(await readFile(file, "utf8"), /"counts":false/); await full({ do: "reads", all: false });
   // Something else is behind: "still off" is so after a restart too.
@@ -278,9 +284,13 @@ test("another chat, or none: what waits is dropped", async () => {
   await s.act({ do: "chat", id: null }); assert.match(await first.tell("Hello again"), /^NOT delivered\. No chat/); await assert.rejects(s.act({ do: "chat", id: "elsewhere" }), /isn't there/);
   await s.act({ do: "chat", id: "assistant" });
 });
-test("on disk are no words, no keys and nobody else can read it", async () => {
+test("on disk are no words or keys, and POSIX files have owner-only permissions", async () => {
   await s.stop(); s = make(); await s.start(); await connected();
-  for (const f of await readdir(folder)) { const text = await readFile(join(folder, f), "utf8"); assert.equal((await stat(join(folder, f))).mode & 0o77, 0, f); for (const secret of [first.access, first.refresh, "blue sign", "price page", "needs me"]) assert.ok(!text.includes(secret), `${f} has ${secret}`); }
+  for (const f of await readdir(folder)) {
+    const path = join(folder, f), text = await readFile(path, "utf8");
+    if (process.platform !== "win32") assert.equal((await stat(path)).mode & 0o77, 0, f);
+    for (const secret of [first.access, first.refresh, "blue sign", "price page", "needs me"]) assert.ok(!text.includes(secret), `${f} has ${secret}`);
+  }
   assert.doesNotMatch(log.join("\n"), /sign|price|needs me|Bearer/);
   assert.doesNotMatch(cf.all.values().next().value!.relay.output.join("\n"), /sign|price|needs me|Bearer/);
 });

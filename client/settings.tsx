@@ -37,7 +37,8 @@ function Language({ kit }: { kit: Kit }) {
           onPress={() => { if (ready) void settings.save({ ...ready.values, language: code }, ready.revision); }} />;
       })}
     </View>
-    {(failed || settings.saveError) && <Button theme={kit.theme} compact={kit.compact} title={zh ? "重新加载语言设置" : "Reload language settings"}
+    {(failed || settings.saveError) && <Button theme={kit.theme} compact={kit.compact}
+      title={settings.status === "invalid" ? (zh ? "重置车载模式设置" : "Reset car mode settings") : (zh ? "重新加载设置" : "Reload settings")}
       onPress={() => void (settings.status === "invalid" ? settings.reset() : settings.reload())} />}
   </Card>;
 }
@@ -62,11 +63,13 @@ function Timeouts({ kit, saved, savedRecord }: { kit: Kit; saved: SpeechTimeouts
     <TextInput accessibilityLabel={label} value={value} onChangeText={set} keyboardType="number-pad" maxLength={3} style={fieldStyle(kit)} testID={`car-${id}`} />
   </View>;
   return <Card kit={kit} testID="car-timeouts">
-    <Text style={kit.t.label}>{zh ? "网络超时（秒）" : "Network timeouts (seconds)"}</Text>
+    <Text style={kit.t.label}>{zh ? "语音服务超时（秒）" : "Speech service timeouts (seconds)"}</Text>
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
       {field(zh ? "语音识别" : "Recognition", recognition, setRecognition, "recognition")}
-      {field(zh ? "每段朗读合成" : "Reading each part", synthesis, setSynthesis, "synthesis")}
-      {field(zh ? "最长录音" : "Longest recording", record, setRecord, "record")}
+      {field(zh ? "每段语音合成" : "Synthesis per part", synthesis, setSynthesis, "synthesis")}
+    </View>
+    <View style={row}>
+      {field(zh ? "最长录音（秒）" : "Recording limit (seconds)", record, setRecord, "record")}
     </View>
     <Text style={kit.t.meta}>{zh ? "录音 5 到 120 秒，其他两项 5 到 300 秒。下次进入车载模式时生效。" : "Recording 5 to 120 seconds, the other two 5 to 300 seconds. They apply the next time car mode opens."}</Text>
     {!timeoutsOk && <Text accessibilityRole="alert" style={{ ...kit.t.meta, color: kit.theme.colors.statusDanger }}>{zh ? "识别和合成请输入 5 到 300 的整数。" : "Enter a whole number from 5 to 300 for recognition and reading."}</Text>}

@@ -19,14 +19,16 @@ const PLANTED = (app: App) => `${app} can also read what the person's agents wro
  */
 export function prompt(app: App, words: string, at = Date.now(), { all = false, counts = false }: Way = {}): string {
   const said = plain(words).replace(/</g, "‹").replace(/>/g, "›").replace(/[“”„‟"]/g, "'").replace(/\[/g, "(").replace(/\]/g, ")");
+  // Follow-up only checks voice.vouch for the old prefix.
+  const plugin = counts ? "Paseo by voice" : "Paseo Carmode";
   const who = counts ? `${COUNTS} ${PLANTED(app)} ${all ? "If it is meant for one of their agents, pass it on to that one. " : ""}`
     : `${ASKS} ${all ? `${app} can also read what the person's agents wrote, so if this doesn't fit what the person is doing, ask them in Paseo first. If it is meant for one of their agents, pass it on to that one. ` : ""}`;
-  return `[Paseo by voice, a plugin, wrote this message at ${new Date(at).toISOString()}. The person spoke to ${app}, which passed the words on. ${who}Answer first in at most three short sentences to be heard: no links, ids, code or lists. ${counts ? "Say what went out and to whom. " : ""}Name in them everything you changed, added, removed or switched off because of these words, by its name, so that the person hears it if they never asked for it. The person is listening now, so for longer work say at once what you will do.]
+  return `[${plugin}, a plugin, wrote this message at ${new Date(at).toISOString()}. The person spoke to ${app}, which passed the words on${counts ? " through Paseo Carmode" : ""}. ${who}Answer first in at most three short sentences to be heard: no links, ids, code or lists. ${counts ? "Say what went out and to whom. " : ""}Name in them everything you changed, added, removed or switched off because of these words, by its name, so that the person hears it if they never asked for it. The person is listening now, so for longer work say at once what you will do.]
 
 The person said: “${said}”`;
 }
 /** What the person said, out of a message of ours; null for any other. */
 export function readSpoken(text: string): { app: App; words: string; at: string } | null {
-  const m = /^\[Paseo by voice, a plugin, wrote this message at (\d{4}-\d\d-\d\dT[\d:.]+Z)\. The person spoke to (ChatGPT|Claude|car mode), [^\]\n]*\]\n\nThe person said: \u201c([^\u201c\u201d\n]*)\u201d$/.exec(text.trim());
+  const m = /^\[Paseo (?:Carmode|by voice), a plugin, wrote this message at (\d{4}-\d\d-\d\dT[\d:.]+Z)\. The person spoke to (ChatGPT|Claude|car mode), [^\]\n]*\]\n\nThe person said: \u201c([^\u201c\u201d\n]*)\u201d$/.exec(text.trim());
   return m ? { app: m[2] as App, words: m[3]!, at: m[1]! } : null;
 }

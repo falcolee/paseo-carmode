@@ -12,7 +12,8 @@ export async function relayModules() {
   const all = new Map();
   const add = async path => {
     if (all.has(path)) return;
-    const text = stripTypeScriptTypes(await readFile(new URL(path.replace(/\.js$/, ".ts"), ROOT), "utf8"), { mode: "strip" }), from = [];
+    const source = await readFile(new URL(path.replace(/\.js$/, ".ts"), ROOT), "utf8");
+    const text = stripTypeScriptTypes(source.replaceAll("\r\n", "\n"), { mode: "strip" }), from = [];
     all.set(path, text.replace(/(from ")(\.[^"]+)\.ts(")/g, (_, a, to, b) => { from.push(new URL(`${to}.js`, new URL(path, "file:///")).pathname.slice(1)); return `${a}${to}.js${b}`; }));
     for (const next of from) await add(next);
   };
